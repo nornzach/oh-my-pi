@@ -39,16 +39,32 @@ export interface ImageContent {
 	providerFile?: Record<string, unknown>;
 }
 
+export interface AudioFormat {
+	type: string;
+	sampleRate?: number;
+}
+
 /** Inline audio attachment carried in user or tool-result messages. */
 export interface AudioContent {
 	type: "audio";
 	/** Base64-encoded audio bytes. */
 	data: string;
 	mimeType: string;
-	format?: string;
+	format?: string | AudioFormat;
 	sampleRate?: number;
 	durationSeconds?: number;
 	sourcePath?: string;
+}
+
+/** Video reference attachment carried in user or tool-result messages. */
+export interface VideoReferenceContent {
+	type: "video";
+	videoId: string;
+	sourcePath: string;
+	mimeType: string;
+	preview?: ImageContent;
+	data?: string;
+	metadata?: Record<string, unknown>;
 }
 
 export interface ToolCall {
@@ -75,7 +91,7 @@ export interface AnthropicServerToolContent {
 	block: Record<string, unknown>;
 }
 
-export type UserContent = TextContent | ImageContent | AudioContent;
+export type UserContent = TextContent | ImageContent | AudioContent | VideoReferenceContent;
 
 /** Message content: plain text or content blocks. */
 export type MessageContent = string | UserContent[];
@@ -248,6 +264,8 @@ export interface FileMentionItem {
 	byteSize?: number;
 	skippedReason?: "tooLarge" | "binary";
 	image?: ImageContent;
+	audio?: AudioContent;
+	video?: VideoReferenceContent;
 }
 
 export interface FileMentionMessage {
@@ -395,6 +413,7 @@ export interface ModelInfo {
 	preferWebsockets?: boolean;
 	contextPromotionTarget?: string;
 	priority?: number;
+	supportsDoses?: boolean;
 	thinking?: ThinkingConfig;
 	compat?: Record<string, unknown>;
 }

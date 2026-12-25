@@ -43,17 +43,33 @@ export const messageDefs = {
 		},
 		"Inline image; also the shape hosts send with prompts.",
 	),
+	AudioFormat: {
+		type: "string",
+		"sampleRate?": "number",
+	},
 	AudioContent: doc(
 		{
 			type: "'audio'",
 			data: doc("string", "Base64-encoded audio bytes."),
 			mimeType: "string",
-			"format?": "string",
+			"format?": "string | AudioFormat",
 			"sampleRate?": "number",
 			"durationSeconds?": "number",
 			"sourcePath?": "string",
 		},
 		"Inline audio attachment carried in user or tool-result messages.",
+	),
+	VideoReferenceContent: doc(
+		{
+			type: "'video'",
+			videoId: "string",
+			sourcePath: "string",
+			mimeType: "string",
+			"preview?": "ImageContent",
+			"data?": "string",
+			"metadata?": JSON_OBJECT,
+		},
+		"Video reference attachment carried in user or tool-result messages.",
 	),
 	ToolCall: {
 		type: "'toolCall'",
@@ -71,7 +87,7 @@ export const messageDefs = {
 		"Anthropic server-side fallback boundary marker; consumers other than Anthropic ignore it.",
 	),
 	AnthropicServerToolContent: { type: "'anthropicServerTool'", block: JSON_OBJECT },
-	UserContent: "TextContent | ImageContent | AudioContent",
+	UserContent: "TextContent | ImageContent | AudioContent | VideoReferenceContent",
 	MessageContent: doc("string | UserContent[]", "Message content: plain text or content blocks."),
 	AssistantContent:
 		"TextContent | ThinkingContent | RedactedThinkingContent | FallbackContent | AnthropicServerToolContent | ImageContent | ToolCall",
@@ -220,6 +236,8 @@ export const messageDefs = {
 		"byteSize?": "number.integer",
 		"skippedReason?": "'tooLarge' | 'binary'",
 		"image?": "ImageContent",
+		"audio?": "AudioContent",
+		"video?": "VideoReferenceContent",
 	},
 	FileMentionMessage: { role: "'fileMention'", files: "FileMentionItem[]", timestamp: "number" },
 	AgentMessage: doc(
@@ -333,6 +351,7 @@ export const modelDefs = {
 			"preferWebsockets?": "boolean",
 			"contextPromotionTarget?": "string",
 			"priority?": "number.integer",
+			"supportsDoses?": "boolean",
 			"thinking?": "ThinkingConfig",
 			"compat?": JSON_OBJECT,
 		},

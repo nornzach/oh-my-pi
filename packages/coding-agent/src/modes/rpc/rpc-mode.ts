@@ -153,6 +153,7 @@ import {
 } from "../persistence-failure";
 import { initializeExtensions } from "../runtime-init";
 import { cfgBtwInject, cfgContinueShortcuts, cfgSpellingAutocomplete, cfgSteeringTarget } from "../settings";
+import { acknowledgeDefaultIfTracked } from "../default-changes";
 import { isRpcHostToolResult, isRpcHostToolUpdate, RpcHostToolBridge } from "./host-tools";
 import { isRpcHostUriResult, RpcHostUriBridge } from "./host-uris";
 import { applyRpcHookEnabled, applyRpcMcpAction, applyRpcPluginEnabled, applyRpcSkillEnabled } from "./rpc-actions";
@@ -4220,12 +4221,14 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 					slowModeEnabled: session.isSlowModeEnabled(),
 					slowModeScope: session.getSlowModeScope(),
 					usageLimit: session.getUsageLimitState(),
+					preferredModel: session.preferredModel ?? null,
 					sampling: (() => {
 						const overrides = session.sessionManager.getSamplingOverrides();
 						return {
 							...(session.agent.temperature !== undefined ? { temperature: session.agent.temperature } : {}),
 							...(session.agent.topP !== undefined ? { topP: session.agent.topP } : {}),
 							...(session.agent.topK !== undefined ? { topK: session.agent.topK } : {}),
+							doses: session.doses ?? null,
 							overrides: {
 								...(overrides?.temperature !== undefined ? { temperature: overrides.temperature } : {}),
 								...(overrides?.topP !== undefined ? { topP: overrides.topP } : {}),
@@ -4422,6 +4425,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 						session.sessionManager.getCwd(),
 						command.command,
 						command.prefix,
+						session.model,
 					);
 					return success(id, "get_command_arg_completions", {
 						items: items ?? [],
@@ -6529,6 +6533,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 						else {
 							validateRpcSettingValue(command.path, command.value);
 							setting.set(session.settings, command.value as never);
+							await acknowledgeDefaultIfTracked(session.settings, setting);
 						}
 						await session.settings.flush();
 					}

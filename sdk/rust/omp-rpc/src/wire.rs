@@ -352,6 +352,49 @@ impl<'de> Deserialize<'de> for ImageContent {
 	}
 }
 
+///
+/// Open record: declared fields are decoded leniently (a value that does not fit stays
+/// in `extra`) and every other key is kept in `extra`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct AudioFormat {
+	pub r#type: Option<String>,
+	pub sample_rate: Option<f64>,
+	/// Every key not decoded into a declared field.
+	pub extra: Map<String, Value>,
+}
+
+impl Serialize for AudioFormat {
+	fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+		let mut map = serializer.serialize_map(None)?;
+		if let Some(value) = &self.r#type {
+			map.serialize_entry("type", value)?;
+		}
+		if let Some(value) = &self.sample_rate {
+			map.serialize_entry("sampleRate", value)?;
+		}
+		for (key, value) in &self.extra {
+			match key.as_str() {
+				"type" if self.r#type.is_some() => continue,
+				"sampleRate" if self.sample_rate.is_some() => continue,
+				_ => {}
+			}
+			map.serialize_entry(key, value)?;
+		}
+		map.end()
+	}
+}
+
+impl<'de> Deserialize<'de> for AudioFormat {
+	fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		let mut extra = Map::<String, Value>::deserialize(deserializer)?;
+		Ok(Self {
+			r#type: take(&mut extra, "type"),
+			sample_rate: take(&mut extra, "sampleRate"),
+			extra,
+		})
+	}
+}
+
 /// Inline audio attachment carried in user or tool-result messages.
 ///
 /// Open record: declared fields are decoded leniently (a value that does not fit stays
@@ -362,7 +405,7 @@ pub struct AudioContent {
 	/// Base64-encoded audio bytes.
 	pub data: Option<String>,
 	pub mime_type: Option<String>,
-	pub format: Option<String>,
+	pub format: Option<StringOrAudioFormat>,
 	pub sample_rate: Option<f64>,
 	pub duration_seconds: Option<f64>,
 	pub source_path: Option<String>,
@@ -422,6 +465,80 @@ impl<'de> Deserialize<'de> for AudioContent {
 			sample_rate: take(&mut extra, "sampleRate"),
 			duration_seconds: take(&mut extra, "durationSeconds"),
 			source_path: take(&mut extra, "sourcePath"),
+			extra,
+		})
+	}
+}
+
+/// Video reference attachment carried in user or tool-result messages.
+///
+/// Open record: declared fields are decoded leniently (a value that does not fit stays
+/// in `extra`) and every other key is kept in `extra`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct VideoReferenceContent {
+	pub r#type: Option<LitVideo>,
+	pub video_id: Option<String>,
+	pub source_path: Option<String>,
+	pub mime_type: Option<String>,
+	pub preview: Option<ImageContent>,
+	pub data: Option<String>,
+	pub metadata: Option<Map<String, Value>>,
+	/// Every key not decoded into a declared field.
+	pub extra: Map<String, Value>,
+}
+
+impl Serialize for VideoReferenceContent {
+	fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+		let mut map = serializer.serialize_map(None)?;
+		if let Some(value) = &self.r#type {
+			map.serialize_entry("type", value)?;
+		}
+		if let Some(value) = &self.video_id {
+			map.serialize_entry("videoId", value)?;
+		}
+		if let Some(value) = &self.source_path {
+			map.serialize_entry("sourcePath", value)?;
+		}
+		if let Some(value) = &self.mime_type {
+			map.serialize_entry("mimeType", value)?;
+		}
+		if let Some(value) = &self.preview {
+			map.serialize_entry("preview", value)?;
+		}
+		if let Some(value) = &self.data {
+			map.serialize_entry("data", value)?;
+		}
+		if let Some(value) = &self.metadata {
+			map.serialize_entry("metadata", value)?;
+		}
+		for (key, value) in &self.extra {
+			match key.as_str() {
+				"type" if self.r#type.is_some() => continue,
+				"videoId" if self.video_id.is_some() => continue,
+				"sourcePath" if self.source_path.is_some() => continue,
+				"mimeType" if self.mime_type.is_some() => continue,
+				"preview" if self.preview.is_some() => continue,
+				"data" if self.data.is_some() => continue,
+				"metadata" if self.metadata.is_some() => continue,
+				_ => {}
+			}
+			map.serialize_entry(key, value)?;
+		}
+		map.end()
+	}
+}
+
+impl<'de> Deserialize<'de> for VideoReferenceContent {
+	fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		let mut extra = Map::<String, Value>::deserialize(deserializer)?;
+		Ok(Self {
+			r#type: take(&mut extra, "type"),
+			video_id: take(&mut extra, "videoId"),
+			source_path: take(&mut extra, "sourcePath"),
+			mime_type: take(&mut extra, "mimeType"),
+			preview: take(&mut extra, "preview"),
+			data: take(&mut extra, "data"),
+			metadata: take(&mut extra, "metadata"),
 			extra,
 		})
 	}
@@ -600,6 +717,8 @@ pub enum UserContent {
 	Image(ImageContent),
 	/// Inline audio attachment carried in user or tool-result messages.
 	Audio(AudioContent),
+	/// Video reference attachment carried in user or tool-result messages.
+	Video(VideoReferenceContent),
 }
 
 impl UserContent {
@@ -609,6 +728,7 @@ impl UserContent {
 			Some("text") => |value| serde_json::from_value(value).map(Self::Text),
 			Some("image") => |value| serde_json::from_value(value).map(Self::Image),
 			Some("audio") => |value| serde_json::from_value(value).map(Self::Audio),
+			Some("video") => |value| serde_json::from_value(value).map(Self::Video),
 			other => {
 				return Err(serde_json::Error::custom(format!("unknown UserContent type {other:?}")));
 			}
@@ -623,6 +743,7 @@ impl Serialize for UserContent {
 			Self::Text(member) => serialize_tagged(member, &[("type", "text")], serializer),
 			Self::Image(member) => serialize_tagged(member, &[("type", "image")], serializer),
 			Self::Audio(member) => serialize_tagged(member, &[("type", "audio")], serializer),
+			Self::Video(member) => serialize_tagged(member, &[("type", "video")], serializer),
 		}
 	}
 }
@@ -1762,6 +1883,8 @@ pub struct FileMentionItem {
 	pub byte_size: Option<i64>,
 	pub skipped_reason: Option<FileMentionItemSkippedReason>,
 	pub image: Option<ImageContent>,
+	pub audio: Option<AudioContent>,
+	pub video: Option<VideoReferenceContent>,
 	/// Every key not decoded into a declared field.
 	pub extra: Map<String, Value>,
 }
@@ -1787,6 +1910,12 @@ impl Serialize for FileMentionItem {
 		if let Some(value) = &self.image {
 			map.serialize_entry("image", value)?;
 		}
+		if let Some(value) = &self.audio {
+			map.serialize_entry("audio", value)?;
+		}
+		if let Some(value) = &self.video {
+			map.serialize_entry("video", value)?;
+		}
 		for (key, value) in &self.extra {
 			match key.as_str() {
 				"path" if self.path.is_some() => continue,
@@ -1795,6 +1924,8 @@ impl Serialize for FileMentionItem {
 				"byteSize" if self.byte_size.is_some() => continue,
 				"skippedReason" if self.skipped_reason.is_some() => continue,
 				"image" if self.image.is_some() => continue,
+				"audio" if self.audio.is_some() => continue,
+				"video" if self.video.is_some() => continue,
 				_ => {}
 			}
 			map.serialize_entry(key, value)?;
@@ -1813,6 +1944,8 @@ impl<'de> Deserialize<'de> for FileMentionItem {
 			byte_size: take(&mut extra, "byteSize"),
 			skipped_reason: take(&mut extra, "skippedReason"),
 			image: take(&mut extra, "image"),
+			audio: take(&mut extra, "audio"),
+			video: take(&mut extra, "video"),
 			extra,
 		})
 	}
@@ -2766,6 +2899,8 @@ pub struct ModelInfo {
 	pub context_promotion_target: Option<String>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub priority: Option<i64>,
+	#[serde(rename = "supportsDoses", default, skip_serializing_if = "Option::is_none")]
+	pub supports_doses: Option<bool>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub thinking: Option<ThinkingConfig>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -6974,6 +7109,35 @@ impl<'de> Deserialize<'de> for LitAudio {
 			Ok(Self)
 		} else {
 			Err(D::Error::custom(format!("expected \"audio\", got {value}")))
+		}
+	}
+}
+
+/// Untagged union: the first variant that decodes wins.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum StringOrAudioFormat {
+	String(String),
+	AudioFormat(AudioFormat),
+}
+
+/// The constant `"video"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct LitVideo;
+
+impl Serialize for LitVideo {
+	fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+		serializer.serialize_str("video")
+	}
+}
+
+impl<'de> Deserialize<'de> for LitVideo {
+	fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		let value = Value::deserialize(deserializer)?;
+		if value.as_str() == Some("video") {
+			Ok(Self)
+		} else {
+			Err(D::Error::custom(format!("expected \"video\", got {value}")))
 		}
 	}
 }

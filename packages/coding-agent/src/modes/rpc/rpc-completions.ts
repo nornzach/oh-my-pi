@@ -10,7 +10,9 @@
  * and return no candidates.
  */
 
+import type { Model } from "@oh-my-pi/pi-ai";
 import { getMCPConfigPath } from "@oh-my-pi/pi-utils";
+import { isMcpServerEnabled, mcpServerOverrideLists } from "../../mcp/config";
 import { readMCPConfigFile } from "../../mcp/config-writer";
 import { MCPManager } from "../../mcp/manager";
 import type { MCPConfigFile } from "../../mcp/types";
@@ -23,6 +25,7 @@ import {
 	MCP_SERVER_NAME_SUBCOMMANDS,
 } from "../../slash-commands/builtin-completions";
 import { BUILTIN_SLASH_COMMANDS_INTERNAL } from "../../slash-commands/builtin-registry";
+import { dosePresets } from "../../slash-commands/helpers/dose";
 import type { SubcommandDef } from "../../slash-commands/types";
 
 export interface RpcArgCompletionItem {
@@ -42,10 +45,11 @@ async function collectRpcMcpServerNames(
 		readMCPConfigFile(getMCPConfigPath("user", cwd)),
 		readMCPConfigFile(getMCPConfigPath("project", cwd)),
 	]);
+	const overrideLists = mcpServerOverrideLists(userConfig);
 	const names = new Set<string>(includeDisabledOnly ? (userConfig.disabledServers ?? []) : []);
 	const addConfiguredNames = (config: MCPConfigFile): void => {
 		for (const [name, server] of Object.entries(config.mcpServers ?? {})) {
-			if (server && (includeDisabledConfigured || server.enabled !== false)) names.add(name);
+			if (server && (includeDisabledConfigured || isMcpServerEnabled(name, server, overrideLists))) names.add(name);
 		}
 	};
 	addConfiguredNames(userConfig);
@@ -76,6 +80,7 @@ export async function buildRpcCommandArgCompletions(
 	cwd: string,
 	commandName: string,
 	prefix: string,
+	model?: Model,
 ): Promise<RpcArgCompletionItem[] | null> {
 	const spec = BUILTIN_SLASH_COMMANDS_INTERNAL.find(
 		command => command.name === commandName || command.aliases?.includes(commandName),
@@ -118,6 +123,19 @@ export async function buildRpcCommandArgCompletions(
 
 	if (spec.name === "move") {
 		return await buildDirectoryArgumentCompletions()(prefix);
+	}
+	if (spec.name === "dose") {
+		const start = Math.max(prefix.lastIndexOf(" "), prefix.lastIndexOf(",")) + 1;
+		const typed = prefix.slice(start).toLowerCase();
+		const matches: RpcArgCompletionItem[] = [];
+		const offer = (name: string, description: string) => {
+			if (!name.startsWith(typed)) return;
+			matches.push({ value: `${prefix.slice(0, start)}${name} `, label: name, description });
+		};
+		const presets = dosePresets(model);
+		for (const name in presets) offer(name, presets[name]!);
+		if (start === 0) offer("off", "Stop dosing neurons");
+		return matches.length > 0 ? matches : null;
 	}
 	return null;
 }

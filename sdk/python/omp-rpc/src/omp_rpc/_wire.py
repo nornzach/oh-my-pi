@@ -251,16 +251,32 @@ class ImageContent(TypedDict):
     providerFile: NotRequired[JsonObject]
 
 
+class AudioFormat(TypedDict):
+    type: str
+    sampleRate: NotRequired[float]
+
+
 class AudioContent(TypedDict):
     """Inline audio attachment carried in user or tool-result messages."""
     type: Literal["audio"]
     data: str
     """Base64-encoded audio bytes."""
     mimeType: str
-    format: NotRequired[str]
+    format: NotRequired[str | AudioFormat]
     sampleRate: NotRequired[float]
     durationSeconds: NotRequired[float]
     sourcePath: NotRequired[str]
+
+
+class VideoReferenceContent(TypedDict):
+    """Video reference attachment carried in user or tool-result messages."""
+    type: Literal["video"]
+    videoId: str
+    sourcePath: str
+    mimeType: str
+    preview: NotRequired[ImageContent]
+    data: NotRequired[str]
+    metadata: NotRequired[JsonObject]
 
 
 class ToolCall(TypedDict):
@@ -446,6 +462,8 @@ class FileMentionItem(TypedDict):
     byteSize: NotRequired[int]
     skippedReason: NotRequired[Literal["tooLarge", "binary"]]
     image: NotRequired[ImageContent]
+    audio: NotRequired[AudioContent]
+    video: NotRequired[VideoReferenceContent]
 
 
 class FileMentionMessage(TypedDict):
@@ -587,6 +605,7 @@ class ModelInfo:
     prefer_websockets: bool | None = None
     context_promotion_target: str | None = None
     priority: int | None = None
+    supports_doses: bool | None = None
     thinking: ThinkingConfig | None = None
     compat: JsonObject | None = None
 
@@ -2287,7 +2306,7 @@ class LogoutResult:
     sign_out_error: str | None = None
 
 
-UserContent: TypeAlias = TextContent | ImageContent | AudioContent
+UserContent: TypeAlias = TextContent | ImageContent | AudioContent | VideoReferenceContent
 
 
 AssistantContent: TypeAlias = TextContent | ThinkingContent | RedactedThinkingContent | FallbackContent | AnthropicServerToolContent | ImageContent | ToolCall
@@ -2346,8 +2365,16 @@ parse_image_content = cast("Decoder[ImageContent]", open_record("type", frozense
 """Decodes a `ImageContent` open record: checks the discriminator and keeps every key."""
 
 
+parse_audio_format = cast("Decoder[AudioFormat]", open_record(None, None))
+"""Decodes a `AudioFormat` open record: checks the discriminator and keeps every key."""
+
+
 parse_audio_content = cast("Decoder[AudioContent]", open_record("type", frozenset({"audio"})))
 """Decodes a `AudioContent` open record: checks the discriminator and keeps every key."""
+
+
+parse_video_reference_content = cast("Decoder[VideoReferenceContent]", open_record("type", frozenset({"video"})))
+"""Decodes a `VideoReferenceContent` open record: checks the discriminator and keeps every key."""
 
 
 parse_tool_call = cast("Decoder[ToolCall]", open_record("type", frozenset({"toolCall"})))
@@ -2478,7 +2505,7 @@ parse_select_option_detail = cast("Decoder[SelectOptionDetail]", open_record(Non
 """Decodes a `SelectOptionDetail` open record: checks the discriminator and keeps every key."""
 
 
-parse_user_content = cast("Decoder[UserContent]", open_record("type", frozenset({"text", "image", "audio"})))
+parse_user_content = cast("Decoder[UserContent]", open_record("type", frozenset({"text", "image", "audio", "video"})))
 """Decodes a `UserContent` open record: checks the discriminator and keeps every key."""
 
 
@@ -2538,6 +2565,7 @@ def parse_model_info(value: object, path: str = "ModelInfo") -> ModelInfo:
         prefer_websockets=optional(payload, "preferWebsockets", decode_bool, path),
         context_promotion_target=optional(payload, "contextPromotionTarget", decode_str, path),
         priority=optional(payload, "priority", decode_int, path),
+        supports_doses=optional(payload, "supportsDoses", decode_bool, path),
         thinking=optional(payload, "thinking", parse_thinking_config, path),
         compat=optional(payload, "compat", decode_json_object, path),
     )
@@ -5439,6 +5467,7 @@ __all__ = [
     "AssistantToolCallStartEvent",
     "Attribution",
     "AudioContent",
+    "AudioFormat",
     "AutoCompactionAction",
     "AutoCompactionEndEvent",
     "AutoCompactionReason",
@@ -5666,6 +5695,7 @@ __all__ = [
     "UsageLimitWrapUp",
     "UserContent",
     "UserMessage",
+    "VideoReferenceContent",
     "WidgetPlacement",
     "parse_abort_and_deliver_queue_result",
     "parse_abort_and_restore_queue_result",
@@ -5700,6 +5730,7 @@ __all__ = [
     "parse_assistant_tool_call_end_event",
     "parse_assistant_tool_call_start_event",
     "parse_audio_content",
+    "parse_audio_format",
     "parse_auto_compaction_end_event",
     "parse_auto_compaction_start_event",
     "parse_auto_retry_end_event",
@@ -5895,4 +5926,5 @@ __all__ = [
     "parse_usage_limit_wrap_up",
     "parse_user_content",
     "parse_user_message",
+    "parse_video_reference_content",
 ]

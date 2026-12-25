@@ -31,6 +31,7 @@ import type {
 	Effort,
 	ImageContent,
 	Model,
+	ModelDoses,
 	TextContent,
 	ThinkingContent,
 	ToolExample,
@@ -43,6 +44,7 @@ import type { CopyTarget } from "../view-model/overlays/copy-targets";
 import type { LoopConditionConfig, LoopLimitRuntime } from "../view-model/status-line/loop";
 import type { ManagedSkillProvenance } from "../../autolearn/managed-skills";
 import type { ProviderDiscoveryState } from "../../config/model-provider-discovery";
+import type { PreferredModel } from "../../session/retry-fallback-chains";
 import type { BashResult } from "../../exec/bash-executor";
 import type {
 	ContextUsage,
@@ -861,6 +863,8 @@ export interface RpcSessionState {
 	slowModeScope?: "session" | "global";
 	/** Usage-limit stage of the active model's account; absent outside wrap-up and low priority. */
 	usageLimit?: UsageLimitState;
+	/** Model this session left during a usage/rate-limit fallback and intends to return to when quota recovers. */
+	preferredModel?: PreferredModel | null;
 	/** Effective sampling values and session-scoped overrides (`/sampling`). */
 	sampling?: RpcSamplingState;
 	/** The advisor setting is on for this session, even when no advisor model resolved. */
@@ -2652,6 +2656,8 @@ export interface RpcSamplingState {
 	temperature?: number;
 	topP?: number;
 	topK?: number;
+	/** Active neuron doses (`/dose`), null when unset. */
+	doses?: ModelDoses | null;
 	overrides: {
 		temperature?: number;
 		topP?: number;
@@ -4370,6 +4376,8 @@ export interface RpcBtwAsideState {
 	handBack?: RpcBtwAsideHandBack;
 	/** Steering text passed to main as `btw-inject`, so hosts can avoid duplicating the card. */
 	injectedText?: string;
+	/** True when `<inject/>` forwarded the user's question verbatim, so hosts can skip repeating `→ question`. */
+	verbatim?: boolean;
 }
 
 /** Lifecycle snapshot for one mid-turn aside card (`steeringTarget: aside`). */
