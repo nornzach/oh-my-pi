@@ -933,6 +933,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 					}
 					await session.setSamplingOverride(parameter.key, value);
 				}
+				await runtime.notifyConfigChanged?.();
 			}
 			await runtime.output(formatSamplingParameter(parameter.name, session.agent[parameter.key]));
 		},
@@ -949,6 +950,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 			const args = command.args.trim();
 			if (args.toLowerCase() === "off") {
 				await session.setDoses(undefined);
+				await runtime.notifyConfigChanged?.();
 				await runtime.output("Neuron doses off.");
 				return;
 			}
@@ -960,6 +962,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 				const parsed = parseDoses(args, presets);
 				if ("error" in parsed) return usage(parsed.error, runtime);
 				await session.setDoses({ modelId: model.id, neurons: parsed.neurons });
+				await runtime.notifyConfigChanged?.();
 			}
 			const { doses } = session;
 			await runtime.output(

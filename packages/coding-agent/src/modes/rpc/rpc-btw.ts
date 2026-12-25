@@ -44,7 +44,7 @@ import type {
 	RpcBtwRecordFrame,
 } from "./rpc-types";
 
-type RpcBtwOutputFrame =
+export type RpcBtwOutputFrame =
 	| RpcBtwDeltaFrame
 	| RpcBtwRecordFrame
 	| RpcBtwAsideFrame
@@ -218,24 +218,54 @@ export class RpcBtwController {
 		if (this.#startingBtwTopic !== undefined || this.#activeBtw) {
 			throw new Error("A /btw question is still running; cancel it first");
 		}
+		if (
+			recordId !== undefined &&
+			(this.#activeSpan?.record.id === recordId || this.#startingSpanTopic === recordId)
+		) {
+			throw new Error("A /btw question is still running; cancel it first");
+		}
 		this.#startingBtwTopic = recordId ?? null;
 		this.#completed = undefined;
 		const epoch = this.#btwEpoch;
 		try {
 			await this.#settleWrites();
-			const store = await this.#openStore(true);
+			const spanIdle = this.#activeSpan === undefined && this.#startingSpanTopic === undefined;
+			const store = await this.#openStore(spanIdle);
 			if (epoch !== this.#btwEpoch) throw new Error(CANCELLED_WHILE_STARTING);
 			const previous = recordId === undefined ? undefined : store.getRecords().find(r => r.id === recordId);
 			if (recordId !== undefined && !previous) throw new Error(`Unknown /btw topic: ${recordId}`);
+			if (previous && getBtwLatestTurn(previous).status === "running") {
+				throw new Error("A /btw question is still running; cancel it first");
+			}
 			if (!this.#session.model) throw new Error("No active model available for /btw.");
 			const manager = this.#session.sessionManager;
 			await manager.ensureOnDisk();
 			if (epoch !== this.#btwEpoch) throw new Error(CANCELLED_WHILE_STARTING);
 			const { record, history, conversationKey } = beginBtwTurn(trimmed, manager.getLeafId(), previous, images);
 			try {
-				await store.upsert(record);
+				const initialWrite = store.upsert(record);
+				this.#writes.add(initialWrite);
+				try {
+					await initialWrite;
+				} finally {
+					this.#writes.delete(initialWrite);
+				}
 			} catch (error) {
 				throw new Error(`Could not save /btw history: ${toError(error).message}`, { cause: error });
+			}
+			if (epoch !== this.#btwEpoch) {
+				// Cancelled or the session changed while the first checkpoint was written; reconcile on disk silently.
+				const cancelled = patchLatestBtwTurn(record, { status: "cancelled", updatedAt: Date.now() });
+				const cancelWrite = store.upsert(cancelled);
+				this.#writes.add(cancelWrite);
+				try {
+					await cancelWrite;
+				} catch (error) {
+					logger.warn("Could not cancel superseded /btw history", { error: toError(error).message });
+				} finally {
+					this.#writes.delete(cancelWrite);
+				}
+				throw new Error(CANCELLED_WHILE_STARTING);
 			}
 			const running: RunningBtw = {
 				record,
@@ -245,11 +275,6 @@ export class RpcBtwController {
 			};
 			this.#activeBtw = running;
 			this.#output({ type: "btw_record", record: toRpcRecord(record) });
-			if (epoch !== this.#btwEpoch) {
-				// Cancelled or the session changed while the first checkpoint was written.
-				this.#finish(running, { status: "cancelled", updatedAt: Date.now() });
-				throw new Error(CANCELLED_WHILE_STARTING);
-			}
 			// A macrotask: the `btw` response is written first, so it never trails this turn's frames.
 			setTimeout(() => void this.#run(running, trimmed, history, conversationKey, images), 0);
 			return toRpcRecord(record);
@@ -405,40 +430,52 @@ export class RpcBtwController {
 	async #askInSpan(span: RpcBtwSpan, spanMessage: RpcBtwSpanMessage): Promise<boolean> {
 		span.answering = true;
 		span.starting = true;
-		let started = false;
+		let outcome: "started" | "cancelled" | "failed" = "failed";
 		try {
-			started = await this.#startSpanTurn(span, spanMessage);
+			outcome = await this.#startSpanTurn(span, spanMessage);
 		} finally {
 			span.starting = false;
-			if (!started) span.answering = false;
+			if (outcome !== "started") span.answering = false;
 		}
-		if (!span.ended) return started;
-		if (!started) span.queue.unshift(spanMessage);
+		if (outcome === "cancelled") {
+			if (!span.ended) void this.#pumpSpan(span);
+			else this.#handBackSpan(span);
+			return true;
+		}
+		if (!span.ended) return outcome === "started";
+		if (outcome !== "started") span.queue.unshift(spanMessage);
 		this.#handBackSpan(span);
 		return true;
 	}
 
-	async #startSpanTurn(span: RpcBtwSpan, spanMessage: RpcBtwSpanMessage): Promise<boolean> {
-		if (this.#startingSpanTopic !== undefined || this.#activeSpan) return false;
-		if (!this.#session.model) return false;
+	async #startSpanTurn(span: RpcBtwSpan, spanMessage: RpcBtwSpanMessage): Promise<"started" | "cancelled" | "failed"> {
+		if (this.#startingSpanTopic !== undefined || this.#activeSpan) return "failed";
+		if (!this.#session.model) return "failed";
 		this.#startingSpanTopic = span.record?.id ?? null;
 		const epoch = this.#spanEpoch;
 		try {
 			await this.#settleWrites();
-			const store = await this.#openStore(true);
-			if (
-				epoch !== this.#spanEpoch ||
-				span.ended ||
-				span.sessionId !== this.#session.sessionManager.getSessionId()
-			) {
-				return false;
+			const btwIdle = this.#activeBtw === undefined && this.#startingBtwTopic === undefined;
+			const store = await this.#openStore(btwIdle);
+			if (span.ended || span.sessionId !== this.#session.sessionManager.getSessionId()) {
+				return "failed";
+			}
+			if (epoch !== this.#spanEpoch) {
+				spanMessage.state = { ...spanMessage.state, status: "cancelled" };
+				this.#emitAside(spanMessage);
+				return "cancelled";
 			}
 			const previous = span.record ? store.getRecords().find(r => r.id === span.record?.id) : undefined;
-			if (!this.#session.model) return false;
+			if (!this.#session.model) return "failed";
 			const manager = this.#session.sessionManager;
 			await manager.ensureOnDisk();
-			if (epoch !== this.#spanEpoch || span.ended || span.sessionId !== manager.getSessionId()) {
-				return false;
+			if (span.ended || span.sessionId !== manager.getSessionId()) {
+				return "failed";
+			}
+			if (epoch !== this.#spanEpoch) {
+				spanMessage.state = { ...spanMessage.state, status: "cancelled" };
+				this.#emitAside(spanMessage);
+				return "cancelled";
 			}
 			const { record, history, conversationKey } = beginBtwTurn(
 				spanMessage.question,
@@ -456,7 +493,7 @@ export class RpcBtwController {
 				}
 			} catch (error) {
 				logger.warn("Could not save /btw aside history", { error: toError(error).message });
-				return false;
+				return "failed";
 			}
 			if (epoch !== this.#spanEpoch || span.ended || span.sessionId !== manager.getSessionId()) {
 				const cancelled = patchLatestBtwTurn(record, { status: "cancelled", updatedAt: Date.now() });
@@ -469,7 +506,13 @@ export class RpcBtwController {
 				} finally {
 					this.#writes.delete(cancelWrite);
 				}
-				return false;
+				if (epoch !== this.#spanEpoch && !span.ended && span.sessionId === manager.getSessionId()) {
+					spanMessage.state = { ...spanMessage.state, recordId: record.id, status: "cancelled" };
+					this.#emitAside(spanMessage);
+					this.#output({ type: "btw_record", record: this.#toRpc(cancelled), branchable: false });
+					return "cancelled";
+				}
+				return "failed";
 			}
 			const running: RunningBtw = {
 				record,
@@ -489,10 +532,10 @@ export class RpcBtwController {
 				() => void this.#run(running, spanMessage.question, history, conversationKey, spanMessage.images),
 				0,
 			);
-			return true;
+			return "started";
 		} catch (error) {
 			logger.warn("Failed to start /btw aside turn", { error: toError(error).message });
-			return false;
+			return "failed";
 		} finally {
 			this.#startingSpanTopic = undefined;
 		}
@@ -734,20 +777,41 @@ export class RpcBtwController {
 		running.abort.abort();
 	}
 
-	/** Cancel the running or starting question (only if it is topic `recordId`, when given). */
+	/** Cancel the running or starting question (explicit /btw first when `recordId` is omitted). */
 	cancel(recordId?: string): boolean {
+		if (recordId === undefined) {
+			let cancelledBtw = false;
+			if (this.#activeBtw) {
+				this.#cancelRunning(this.#activeBtw);
+				cancelledBtw = true;
+			}
+			if (this.#startingBtwTopic !== undefined) {
+				this.#btwEpoch++;
+				cancelledBtw = true;
+			}
+			if (cancelledBtw) return true;
+			let cancelledSpan = false;
+			if (this.#activeSpan) {
+				this.#cancelRunning(this.#activeSpan);
+				cancelledSpan = true;
+			}
+			if (this.#startingSpanTopic !== undefined) {
+				this.#spanEpoch++;
+				cancelledSpan = true;
+			}
+			return cancelledSpan;
+		}
 		let cancelled = false;
 		for (const running of [this.#activeBtw, this.#activeSpan]) {
-			if (!running) continue;
-			if (recordId !== undefined && running.record.id !== recordId) continue;
+			if (!running || running.record.id !== recordId) continue;
 			this.#cancelRunning(running);
 			cancelled = true;
 		}
-		if (this.#startingBtwTopic !== undefined && (recordId === undefined || this.#startingBtwTopic === recordId)) {
+		if (this.#startingBtwTopic === recordId) {
 			this.#btwEpoch++;
 			cancelled = true;
 		}
-		if (this.#startingSpanTopic !== undefined && (recordId === undefined || this.#startingSpanTopic === recordId)) {
+		if (this.#startingSpanTopic === recordId) {
 			this.#spanEpoch++;
 			cancelled = true;
 		}
@@ -800,30 +864,67 @@ export class RpcBtwController {
 	async inject(recordId: string): Promise<{ sent: boolean; reason?: string }> {
 		const store = await this.#openStore(false);
 		const record =
-			this.#unsaved.get(recordId)?.record ?? store.getRecords().find(candidate => candidate.id === recordId);
-		const text = record ? getBtwRecordInject(record) : undefined;
+			(this.#activeSpan?.record.id === recordId ? this.#activeSpan.record : undefined) ??
+			this.#unsaved.get(recordId)?.record ??
+			store.getRecords().find(candidate => candidate.id === recordId);
+		const latest = record ? getBtwLatestTurn(record) : undefined;
+		const resolved = latest ? resolveBtwInject(latest.answer, latest.question) : undefined;
+		const text =
+			record && latest
+				? latest.status === "complete"
+					? getBtwRecordInject(record)
+					: this.#activeSpan?.record.id === recordId
+						? resolved?.text
+						: undefined
+				: undefined;
 		const key = record ? getBtwTurnKey(record) : undefined;
 		if (!record || !text || !key || this.#injects.get(key) === undefined) {
 			throw new Error("This /btw answer has no steering prompt to send");
 		}
 		if (this.#injects.get(key) !== "ready") return { sent: this.#injects.get(key) === "sent" };
+		const spanMessage =
+			this.#span?.record?.id === recordId
+				? (this.#span.asides.findLast(
+						entry => entry.state.recordId === recordId && entry.state.delivery === "failed",
+					) ?? this.#span.asides.findLast(entry => entry.state.recordId === recordId))
+				: undefined;
+		const isSpanRecord = spanMessage !== undefined || this.#span?.record?.id === recordId;
+		const emitState = (delivery?: "sending" | "sent" | "failed"): void => {
+			if (spanMessage && delivery) {
+				spanMessage.state = { ...spanMessage.state, delivery, injectedText: text };
+				this.#emitAside(spanMessage);
+			}
+			this.#output({
+				type: "btw_record",
+				record: this.#toRpc(record),
+				...(isSpanRecord ? { branchable: false } : {}),
+			});
+		};
 		this.#injects.set(key, "sending");
-		this.#output({ type: "btw_record", record: this.#toRpc(record) });
+		emitState("sending");
 		const ready = await this.#awaitDeferredExtensions();
 		if (!ready.ok) {
 			this.#injects.set(key, "ready");
-			this.#output({ type: "btw_record", record: this.#toRpc(record) });
+			emitState("failed");
 			return ready.reason ? { sent: false, reason: ready.reason } : { sent: false };
 		}
 		const sessionEpoch = this.#sessionEpoch;
-		const result = await this.#sendBtwInjectMessage(text, undefined, undefined, () => {
-			if (sessionEpoch !== this.#sessionEpoch) return;
-			this.#injects.set(key, "ready");
-			this.#output({ type: "btw_record", record: this.#toRpc(record) });
-		});
+		const result = await this.#sendBtwInjectMessage(
+			text,
+			spanMessage?.images,
+			messages => {
+				const queuedMsg = messages.at(-1);
+				if (spanMessage && queuedMsg) spanMessage.injectedMessage = queuedMsg;
+			},
+			() => {
+				if (sessionEpoch !== this.#sessionEpoch) return;
+				this.#injects.set(key, "ready");
+				emitState("failed");
+			},
+		);
 		if (sessionEpoch !== this.#sessionEpoch) return result;
 		this.#injects.set(key, result.sent ? "sent" : "ready");
-		this.#output({ type: "btw_record", record: this.#toRpc(record) });
+		emitState(result.sent ? "sent" : "failed");
 		return result;
 	}
 
@@ -836,7 +937,12 @@ export class RpcBtwController {
 		let record =
 			this.#unsaved.get(recordId)?.record ?? store.getRecords().find(candidate => candidate.id === recordId);
 		if (!record) {
-			const refreshed = await this.#openStore(true);
+			const idle =
+				this.#activeBtw === undefined &&
+				this.#activeSpan === undefined &&
+				this.#startingBtwTopic === undefined &&
+				this.#startingSpanTopic === undefined;
+			const refreshed = await this.#openStore(idle);
 			record = refreshed.getRecords().find(candidate => candidate.id === recordId);
 		}
 		const key = record ? getBtwTurnKey(record) : undefined;
@@ -1055,13 +1161,18 @@ export class RpcBtwController {
 		const latest = getBtwLatestTurn(running.record);
 		const key = getBtwTurnKey(running.record);
 		const resolved =
-			running.inject && !this.#injects.has(key) ? resolveBtwInject(latest.answer, latest.question) : undefined;
+			latest.status === "complete" && running.inject && !this.#injects.has(key)
+				? resolveBtwInject(latest.answer, latest.question)
+				: undefined;
 		const inject = resolved?.text;
 		// Only an answer asked with the inject instruction can be sent, even if the setting is turned on later.
 		if (resolved && running.span) {
 			void this.#steerHeld(running, key, resolved.text, resolved.verbatim);
 		} else if (resolved) {
 			this.#injects.set(key, "ready");
+		}
+		if (running.span && (latest.status === "cancelled" || latest.status === "error")) {
+			running.span.replay.length = 0;
 		}
 		if (running.spanMessage) {
 			running.spanMessage.state = {

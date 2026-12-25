@@ -50,10 +50,18 @@ export interface AudioContent {
 	/** Base64-encoded audio bytes. */
 	data: string;
 	mimeType: string;
-	format?: string | AudioFormat;
-	sampleRate?: number;
+	format?: AudioFormat;
 	durationSeconds?: number;
 	sourcePath?: string;
+}
+
+export interface VideoReferenceMetadata {
+	durationSeconds?: number;
+	width?: number;
+	height?: number;
+	sourceFps?: number;
+	hasAudio?: boolean;
+	fileSize?: number;
 }
 
 /** Video reference attachment carried in user or tool-result messages. */
@@ -64,7 +72,7 @@ export interface VideoReferenceContent {
 	mimeType: string;
 	preview?: ImageContent;
 	data?: string;
-	metadata?: Record<string, unknown>;
+	metadata?: VideoReferenceMetadata;
 }
 
 export interface ToolCall {

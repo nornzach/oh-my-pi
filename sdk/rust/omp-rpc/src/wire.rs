@@ -405,8 +405,7 @@ pub struct AudioContent {
 	/// Base64-encoded audio bytes.
 	pub data: Option<String>,
 	pub mime_type: Option<String>,
-	pub format: Option<StringOrAudioFormat>,
-	pub sample_rate: Option<f64>,
+	pub format: Option<AudioFormat>,
 	pub duration_seconds: Option<f64>,
 	pub source_path: Option<String>,
 	/// Every key not decoded into a declared field.
@@ -428,9 +427,6 @@ impl Serialize for AudioContent {
 		if let Some(value) = &self.format {
 			map.serialize_entry("format", value)?;
 		}
-		if let Some(value) = &self.sample_rate {
-			map.serialize_entry("sampleRate", value)?;
-		}
 		if let Some(value) = &self.duration_seconds {
 			map.serialize_entry("durationSeconds", value)?;
 		}
@@ -443,7 +439,6 @@ impl Serialize for AudioContent {
 				"data" if self.data.is_some() => continue,
 				"mimeType" if self.mime_type.is_some() => continue,
 				"format" if self.format.is_some() => continue,
-				"sampleRate" if self.sample_rate.is_some() => continue,
 				"durationSeconds" if self.duration_seconds.is_some() => continue,
 				"sourcePath" if self.source_path.is_some() => continue,
 				_ => {}
@@ -462,9 +457,75 @@ impl<'de> Deserialize<'de> for AudioContent {
 			data: take(&mut extra, "data"),
 			mime_type: take(&mut extra, "mimeType"),
 			format: take(&mut extra, "format"),
-			sample_rate: take(&mut extra, "sampleRate"),
 			duration_seconds: take(&mut extra, "durationSeconds"),
 			source_path: take(&mut extra, "sourcePath"),
+			extra,
+		})
+	}
+}
+
+///
+/// Open record: declared fields are decoded leniently (a value that does not fit stays
+/// in `extra`) and every other key is kept in `extra`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct VideoReferenceMetadata {
+	pub duration_seconds: Option<f64>,
+	pub width: Option<f64>,
+	pub height: Option<f64>,
+	pub source_fps: Option<f64>,
+	pub has_audio: Option<bool>,
+	pub file_size: Option<f64>,
+	/// Every key not decoded into a declared field.
+	pub extra: Map<String, Value>,
+}
+
+impl Serialize for VideoReferenceMetadata {
+	fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+		let mut map = serializer.serialize_map(None)?;
+		if let Some(value) = &self.duration_seconds {
+			map.serialize_entry("durationSeconds", value)?;
+		}
+		if let Some(value) = &self.width {
+			map.serialize_entry("width", value)?;
+		}
+		if let Some(value) = &self.height {
+			map.serialize_entry("height", value)?;
+		}
+		if let Some(value) = &self.source_fps {
+			map.serialize_entry("sourceFps", value)?;
+		}
+		if let Some(value) = &self.has_audio {
+			map.serialize_entry("hasAudio", value)?;
+		}
+		if let Some(value) = &self.file_size {
+			map.serialize_entry("fileSize", value)?;
+		}
+		for (key, value) in &self.extra {
+			match key.as_str() {
+				"durationSeconds" if self.duration_seconds.is_some() => continue,
+				"width" if self.width.is_some() => continue,
+				"height" if self.height.is_some() => continue,
+				"sourceFps" if self.source_fps.is_some() => continue,
+				"hasAudio" if self.has_audio.is_some() => continue,
+				"fileSize" if self.file_size.is_some() => continue,
+				_ => {}
+			}
+			map.serialize_entry(key, value)?;
+		}
+		map.end()
+	}
+}
+
+impl<'de> Deserialize<'de> for VideoReferenceMetadata {
+	fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		let mut extra = Map::<String, Value>::deserialize(deserializer)?;
+		Ok(Self {
+			duration_seconds: take(&mut extra, "durationSeconds"),
+			width: take(&mut extra, "width"),
+			height: take(&mut extra, "height"),
+			source_fps: take(&mut extra, "sourceFps"),
+			has_audio: take(&mut extra, "hasAudio"),
+			file_size: take(&mut extra, "fileSize"),
 			extra,
 		})
 	}
@@ -482,7 +543,7 @@ pub struct VideoReferenceContent {
 	pub mime_type: Option<String>,
 	pub preview: Option<ImageContent>,
 	pub data: Option<String>,
-	pub metadata: Option<Map<String, Value>>,
+	pub metadata: Option<VideoReferenceMetadata>,
 	/// Every key not decoded into a declared field.
 	pub extra: Map<String, Value>,
 }
@@ -7111,14 +7172,6 @@ impl<'de> Deserialize<'de> for LitAudio {
 			Err(D::Error::custom(format!("expected \"audio\", got {value}")))
 		}
 	}
-}
-
-/// Untagged union: the first variant that decodes wins.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum StringOrAudioFormat {
-	String(String),
-	AudioFormat(AudioFormat),
 }
 
 /// The constant `"video"`.

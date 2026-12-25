@@ -359,9 +359,7 @@
 				"unwrap": "events",
 				"timeoutMs": null,
 				"completion": null,
-				"clientOmit": [
-					"messageUpdates"
-				]
+				"clientOmit": ["messageUpdates"]
 			},
 			{
 				"name": "get_subagents",
@@ -1038,21 +1036,12 @@
 	},
 	"$defs": {
 		"Attribution": {
-			"enum": [
-				"user",
-				"agent"
-			],
+			"enum": ["user", "agent"],
 			"type": "string",
 			"description": "Who initiated a message, for billing and attribution."
 		},
 		"StopReason": {
-			"enum": [
-				"stop",
-				"length",
-				"toolUse",
-				"error",
-				"aborted"
-			],
+			"enum": ["stop", "length", "toolUse", "error", "aborted"],
 			"type": "string"
 		},
 		"TextContent": {
@@ -1068,10 +1057,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"type",
-				"text"
-			],
+			"required": ["type", "text"],
 			"x-open": true
 		},
 		"ThinkingContent": {
@@ -1101,10 +1087,7 @@
 					"description": "Wall-clock duration of this thinking block in milliseconds."
 				}
 			},
-			"required": [
-				"type",
-				"thinking"
-			],
+			"required": ["type", "thinking"],
 			"x-open": true
 		},
 		"RedactedThinkingContent": {
@@ -1117,10 +1100,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"type",
-				"data"
-			],
+			"required": ["type", "data"],
 			"x-open": true
 		},
 		"ImageContent": {
@@ -1137,12 +1117,7 @@
 					"type": "string"
 				},
 				"detail": {
-					"enum": [
-						"auto",
-						"low",
-						"high",
-						"original"
-					],
+					"enum": ["auto", "low", "high", "original"],
 					"type": "string"
 				},
 				"url": {
@@ -1154,11 +1129,7 @@
 					"additionalProperties": {}
 				}
 			},
-			"required": [
-				"type",
-				"data",
-				"mimeType"
-			],
+			"required": ["type", "data", "mimeType"],
 			"description": "Inline image; also the shape hosts send with prompts.",
 			"x-open": true
 		},
@@ -1172,9 +1143,7 @@
 					"type": "number"
 				}
 			},
-			"required": [
-				"type"
-			],
+			"required": ["type"],
 			"x-open": true
 		},
 		"AudioContent": {
@@ -1191,17 +1160,7 @@
 					"type": "string"
 				},
 				"format": {
-					"anyOf": [
-						{
-							"type": "string"
-						},
-						{
-							"$ref": "#/$defs/AudioFormat"
-						}
-					]
-				},
-				"sampleRate": {
-					"type": "number"
+					"$ref": "#/$defs/AudioFormat"
 				},
 				"durationSeconds": {
 					"type": "number"
@@ -1210,12 +1169,32 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"type",
-				"data",
-				"mimeType"
-			],
+			"required": ["type", "data", "mimeType"],
 			"description": "Inline audio attachment carried in user or tool-result messages.",
+			"x-open": true
+		},
+		"VideoReferenceMetadata": {
+			"type": "object",
+			"properties": {
+				"durationSeconds": {
+					"type": "number"
+				},
+				"width": {
+					"type": "number"
+				},
+				"height": {
+					"type": "number"
+				},
+				"sourceFps": {
+					"type": "number"
+				},
+				"hasAudio": {
+					"type": "boolean"
+				},
+				"fileSize": {
+					"type": "number"
+				}
+			},
 			"x-open": true
 		},
 		"VideoReferenceContent": {
@@ -1240,17 +1219,10 @@
 					"type": "string"
 				},
 				"metadata": {
-					"type": "object",
-					"properties": {},
-					"additionalProperties": {}
+					"$ref": "#/$defs/VideoReferenceMetadata"
 				}
 			},
-			"required": [
-				"type",
-				"videoId",
-				"sourcePath",
-				"mimeType"
-			],
+			"required": ["type", "videoId", "sourcePath", "mimeType"],
 			"description": "Video reference attachment carried in user or tool-result messages.",
 			"x-open": true
 		},
@@ -1289,12 +1261,7 @@
 					"additionalProperties": {}
 				}
 			},
-			"required": [
-				"type",
-				"id",
-				"name",
-				"arguments"
-			],
+			"required": ["type", "id", "name", "arguments"],
 			"x-open": true
 		},
 		"FallbackContent": {
@@ -1314,11 +1281,7 @@
 					"additionalProperties": {}
 				}
 			},
-			"required": [
-				"type",
-				"from",
-				"to"
-			],
+			"required": ["type", "from", "to"],
 			"description": "Anthropic server-side fallback boundary marker; consumers other than Anthropic ignore it.",
 			"x-open": true
 		},
@@ -1334,10 +1297,7 @@
 					"additionalProperties": {}
 				}
 			},
-			"required": [
-				"type",
-				"block"
-			],
+			"required": ["type", "block"],
 			"x-open": true
 		},
 		"UserContent": {
@@ -1414,13 +1374,7 @@
 					"type": "number"
 				}
 			},
-			"required": [
-				"input",
-				"output",
-				"cacheRead",
-				"cacheWrite",
-				"total"
-			],
+			"required": ["input", "output", "cacheRead", "cacheWrite", "total"],
 			"x-open": true
 		},
 		"Usage": {
@@ -1487,14 +1441,7 @@
 					"description": "The provider reported no token counts: they and `cost` are unknown, not zero."
 				}
 			},
-			"required": [
-				"input",
-				"output",
-				"cacheRead",
-				"cacheWrite",
-				"totalTokens",
-				"cost"
-			],
+			"required": ["input", "output", "cacheRead", "cacheWrite", "totalTokens", "cost"],
 			"x-open": true
 		},
 		"ParentIrc": {
@@ -1509,10 +1456,7 @@
 					"description": "Message body as the parent wrote it."
 				}
 			},
-			"required": [
-				"from",
-				"body"
-			],
+			"required": ["from", "body"],
 			"description": "Parent-agent IRC message carried by a steer; render it instead of the model-facing `content` envelope.",
 			"x-open": true
 		},
@@ -1552,11 +1496,7 @@
 					"additionalProperties": {}
 				}
 			},
-			"required": [
-				"role",
-				"content",
-				"timestamp"
-			],
+			"required": ["role", "content", "timestamp"],
 			"x-open": true
 		},
 		"DeveloperMessage": {
@@ -1586,11 +1526,7 @@
 					"additionalProperties": {}
 				}
 			},
-			"required": [
-				"role",
-				"content",
-				"timestamp"
-			],
+			"required": ["role", "content", "timestamp"],
 			"x-open": true
 		},
 		"AssistantMessage": {
@@ -1656,16 +1592,7 @@
 					"type": "number"
 				}
 			},
-			"required": [
-				"role",
-				"content",
-				"api",
-				"provider",
-				"model",
-				"usage",
-				"stopReason",
-				"timestamp"
-			],
+			"required": ["role", "content", "api", "provider", "model", "usage", "stopReason", "timestamp"],
 			"x-open": true
 		},
 		"ToolResultMessage": {
@@ -1706,14 +1633,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"role",
-				"toolCallId",
-				"toolName",
-				"content",
-				"isError",
-				"timestamp"
-			],
+			"required": ["role", "toolCallId", "toolName", "content", "isError", "timestamp"],
 			"x-open": true
 		},
 		"BashExecutionMessage": {
@@ -1755,14 +1675,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"role",
-				"command",
-				"output",
-				"cancelled",
-				"truncated",
-				"timestamp"
-			],
+			"required": ["role", "command", "output", "cancelled", "truncated", "timestamp"],
 			"x-open": true
 		},
 		"PythonExecutionMessage": {
@@ -1798,14 +1711,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"role",
-				"code",
-				"output",
-				"cancelled",
-				"truncated",
-				"timestamp"
-			],
+			"required": ["role", "code", "output", "cancelled", "truncated", "timestamp"],
 			"x-open": true
 		},
 		"CustomMessage": {
@@ -1834,13 +1740,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"role",
-				"customType",
-				"content",
-				"display",
-				"timestamp"
-			],
+			"required": ["role", "customType", "content", "display", "timestamp"],
 			"x-open": true
 		},
 		"HookMessage": {
@@ -1866,13 +1766,7 @@
 					"$ref": "#/$defs/Attribution"
 				}
 			},
-			"required": [
-				"role",
-				"customType",
-				"content",
-				"display",
-				"timestamp"
-			],
+			"required": ["role", "customType", "content", "display", "timestamp"],
 			"x-open": true
 		},
 		"BranchSummaryMessage": {
@@ -1891,12 +1785,7 @@
 					"type": "number"
 				}
 			},
-			"required": [
-				"role",
-				"summary",
-				"fromId",
-				"timestamp"
-			],
+			"required": ["role", "summary", "fromId", "timestamp"],
 			"x-open": true
 		},
 		"CompactionSummaryMessage": {
@@ -1929,12 +1818,7 @@
 					"additionalProperties": {}
 				}
 			},
-			"required": [
-				"role",
-				"summary",
-				"tokensBefore",
-				"timestamp"
-			],
+			"required": ["role", "summary", "tokensBefore", "timestamp"],
 			"x-open": true
 		},
 		"FileMentionItem": {
@@ -1953,10 +1837,7 @@
 					"type": "integer"
 				},
 				"skippedReason": {
-					"enum": [
-						"tooLarge",
-						"binary"
-					],
+					"enum": ["tooLarge", "binary"],
 					"type": "string"
 				},
 				"image": {
@@ -1969,10 +1850,7 @@
 					"$ref": "#/$defs/VideoReferenceContent"
 				}
 			},
-			"required": [
-				"path",
-				"content"
-			],
+			"required": ["path", "content"],
 			"x-open": true
 		},
 		"FileMentionMessage": {
@@ -1991,11 +1869,7 @@
 					"type": "number"
 				}
 			},
-			"required": [
-				"role",
-				"files",
-				"timestamp"
-			],
+			"required": ["role", "files", "timestamp"],
 			"x-open": true
 		},
 		"AgentMessage": {
@@ -2046,10 +1920,7 @@
 					"$ref": "#/$defs/AssistantMessage"
 				}
 			},
-			"required": [
-				"type",
-				"partial"
-			],
+			"required": ["type", "partial"],
 			"x-open": true
 		},
 		"AssistantTextStartEvent": {
@@ -2065,11 +1936,7 @@
 					"$ref": "#/$defs/AssistantMessage"
 				}
 			},
-			"required": [
-				"type",
-				"contentIndex",
-				"partial"
-			],
+			"required": ["type", "contentIndex", "partial"],
 			"x-open": true
 		},
 		"AssistantTextDeltaEvent": {
@@ -2088,12 +1955,7 @@
 					"$ref": "#/$defs/AssistantMessage"
 				}
 			},
-			"required": [
-				"type",
-				"contentIndex",
-				"delta",
-				"partial"
-			],
+			"required": ["type", "contentIndex", "delta", "partial"],
 			"x-open": true
 		},
 		"AssistantTextEndEvent": {
@@ -2112,12 +1974,7 @@
 					"$ref": "#/$defs/AssistantMessage"
 				}
 			},
-			"required": [
-				"type",
-				"contentIndex",
-				"content",
-				"partial"
-			],
+			"required": ["type", "contentIndex", "content", "partial"],
 			"x-open": true
 		},
 		"AssistantThinkingStartEvent": {
@@ -2133,11 +1990,7 @@
 					"$ref": "#/$defs/AssistantMessage"
 				}
 			},
-			"required": [
-				"type",
-				"contentIndex",
-				"partial"
-			],
+			"required": ["type", "contentIndex", "partial"],
 			"x-open": true
 		},
 		"AssistantThinkingDeltaEvent": {
@@ -2156,12 +2009,7 @@
 					"$ref": "#/$defs/AssistantMessage"
 				}
 			},
-			"required": [
-				"type",
-				"contentIndex",
-				"delta",
-				"partial"
-			],
+			"required": ["type", "contentIndex", "delta", "partial"],
 			"x-open": true
 		},
 		"AssistantThinkingEndEvent": {
@@ -2180,12 +2028,7 @@
 					"$ref": "#/$defs/AssistantMessage"
 				}
 			},
-			"required": [
-				"type",
-				"contentIndex",
-				"content",
-				"partial"
-			],
+			"required": ["type", "contentIndex", "content", "partial"],
 			"x-open": true
 		},
 		"AssistantImageEndEvent": {
@@ -2204,12 +2047,7 @@
 					"$ref": "#/$defs/AssistantMessage"
 				}
 			},
-			"required": [
-				"type",
-				"contentIndex",
-				"content",
-				"partial"
-			],
+			"required": ["type", "contentIndex", "content", "partial"],
 			"x-open": true
 		},
 		"AssistantToolCallStartEvent": {
@@ -2225,11 +2063,7 @@
 					"$ref": "#/$defs/AssistantMessage"
 				}
 			},
-			"required": [
-				"type",
-				"contentIndex",
-				"partial"
-			],
+			"required": ["type", "contentIndex", "partial"],
 			"x-open": true
 		},
 		"AssistantToolCallDeltaEvent": {
@@ -2248,12 +2082,7 @@
 					"$ref": "#/$defs/AssistantMessage"
 				}
 			},
-			"required": [
-				"type",
-				"contentIndex",
-				"delta",
-				"partial"
-			],
+			"required": ["type", "contentIndex", "delta", "partial"],
 			"x-open": true
 		},
 		"AssistantToolCallEndEvent": {
@@ -2272,12 +2101,7 @@
 					"$ref": "#/$defs/AssistantMessage"
 				}
 			},
-			"required": [
-				"type",
-				"contentIndex",
-				"toolCall",
-				"partial"
-			],
+			"required": ["type", "contentIndex", "toolCall", "partial"],
 			"x-open": true
 		},
 		"AssistantDoneEvent": {
@@ -2287,22 +2111,14 @@
 					"const": "done"
 				},
 				"reason": {
-					"enum": [
-						"stop",
-						"length",
-						"toolUse"
-					],
+					"enum": ["stop", "length", "toolUse"],
 					"type": "string"
 				},
 				"message": {
 					"$ref": "#/$defs/AssistantMessage"
 				}
 			},
-			"required": [
-				"type",
-				"reason",
-				"message"
-			],
+			"required": ["type", "reason", "message"],
 			"x-open": true
 		},
 		"AssistantErrorEvent": {
@@ -2312,21 +2128,14 @@
 					"const": "error"
 				},
 				"reason": {
-					"enum": [
-						"aborted",
-						"error"
-					],
+					"enum": ["aborted", "error"],
 					"type": "string"
 				},
 				"error": {
 					"$ref": "#/$defs/AssistantMessage"
 				}
 			},
-			"required": [
-				"type",
-				"reason",
-				"error"
-			],
+			"required": ["type", "reason", "error"],
 			"x-open": true
 		},
 		"AssistantMessageEvent": {
@@ -2374,45 +2183,16 @@
 			"description": "Streaming update for one assistant message, discriminated by `type`."
 		},
 		"Effort": {
-			"enum": [
-				"minimal",
-				"low",
-				"medium",
-				"high",
-				"xhigh",
-				"max",
-				"persistent"
-			],
+			"enum": ["minimal", "low", "medium", "high", "xhigh", "max", "persistent"],
 			"type": "string"
 		},
 		"ThinkingLevel": {
-			"enum": [
-				"inherit",
-				"off",
-				"minimal",
-				"low",
-				"medium",
-				"high",
-				"xhigh",
-				"max",
-				"persistent"
-			],
+			"enum": ["inherit", "off", "minimal", "low", "medium", "high", "xhigh", "max", "persistent"],
 			"type": "string",
 			"description": "Thinking selector; `inherit` defers to a higher-level selector."
 		},
 		"ConfiguredThinkingLevel": {
-			"enum": [
-				"auto",
-				"inherit",
-				"off",
-				"minimal",
-				"low",
-				"medium",
-				"high",
-				"xhigh",
-				"max",
-				"persistent"
-			],
+			"enum": ["auto", "inherit", "off", "minimal", "low", "medium", "high", "xhigh", "max", "persistent"],
 			"type": "string",
 			"description": "User-configured thinking selector, including automatic selection."
 		},
@@ -2432,12 +2212,7 @@
 					"type": "number"
 				}
 			},
-			"required": [
-				"input",
-				"output",
-				"cacheRead",
-				"cacheWrite"
-			],
+			"required": ["input", "output", "cacheRead", "cacheWrite"],
 			"description": "Per-million-token USD rates."
 		},
 		"ThinkingConfig": {
@@ -2489,10 +2264,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"mode",
-				"efforts"
-			]
+			"required": ["mode", "efforts"]
 		},
 		"ModelInfo": {
 			"type": "object",
@@ -2593,11 +2365,7 @@
 			"description": "Model descriptor: the client-relevant subset of the server's model record."
 		},
 		"MigrationChoice": {
-			"enum": [
-				"copy",
-				"symlink",
-				"skip"
-			],
+			"enum": ["copy", "symlink", "skip"],
 			"type": "string"
 		},
 		"MigrationItem": {
@@ -2610,10 +2378,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"name",
-				"kind"
-			]
+			"required": ["name", "kind"]
 		},
 		"MigrationSource": {
 			"type": "object",
@@ -2634,11 +2399,7 @@
 					}
 				}
 			},
-			"required": [
-				"name",
-				"items",
-				"notes"
-			]
+			"required": ["name", "items", "notes"]
 		},
 		"MentionCandidate": {
 			"type": "object",
@@ -2656,11 +2417,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"value",
-				"label",
-				"group"
-			]
+			"required": ["value", "label", "group"]
 		},
 		"InternalUrlCandidate": {
 			"type": "object",
@@ -2675,120 +2432,60 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"value",
-				"label"
-			]
+			"required": ["value", "label"]
 		},
 		"QueueMode": {
-			"enum": [
-				"all",
-				"one-at-a-time"
-			],
+			"enum": ["all", "one-at-a-time"],
 			"type": "string"
 		},
 		"InterruptMode": {
-			"enum": [
-				"immediate",
-				"wait"
-			],
+			"enum": ["immediate", "wait"],
 			"type": "string"
 		},
 		"StreamingBehavior": {
-			"enum": [
-				"steer",
-				"followUp"
-			],
+			"enum": ["steer", "followUp"],
 			"type": "string"
 		},
 		"QueuedMessageQueue": {
-			"enum": [
-				"steering",
-				"followUp"
-			],
+			"enum": ["steering", "followUp"],
 			"type": "string"
 		},
 		"CacheWarmingMode": {
-			"enum": [
-				"off",
-				"streaming",
-				"idle"
-			],
+			"enum": ["off", "streaming", "idle"],
 			"type": "string"
 		},
 		"MessageUpdates": {
-			"enum": [
-				"full",
-				"delta"
-			],
+			"enum": ["full", "delta"],
 			"type": "string",
 			"description": "`set_event_filter` projection: `delta` replaces the accumulated snapshots with the block a start/end event touches."
 		},
 		"TodoStatus": {
-			"enum": [
-				"pending",
-				"in_progress",
-				"completed",
-				"abandoned"
-			],
+			"enum": ["pending", "in_progress", "completed", "abandoned"],
 			"type": "string"
 		},
 		"GoalOp": {
-			"enum": [
-				"get",
-				"create",
-				"resume",
-				"pause",
-				"drop"
-			],
+			"enum": ["get", "create", "resume", "pause", "drop"],
 			"type": "string"
 		},
 		"GoalStatus": {
-			"enum": [
-				"active",
-				"paused",
-				"budget-limited",
-				"complete",
-				"dropped"
-			],
+			"enum": ["active", "paused", "budget-limited", "complete", "dropped"],
 			"type": "string"
 		},
 		"SlashCommandSource": {
-			"enum": [
-				"builtin",
-				"skill",
-				"extension",
-				"custom",
-				"mcp_prompt",
-				"file"
-			],
+			"enum": ["builtin", "skill", "extension", "custom", "mcp_prompt", "file"],
 			"type": "string"
 		},
 		"SubagentSubscriptionLevel": {
-			"enum": [
-				"off",
-				"progress",
-				"events"
-			],
+			"enum": ["off", "progress", "events"],
 			"type": "string",
 			"description": "Forwarded subagent frames: none, lifecycle and progress, or also raw session events."
 		},
 		"AgentSource": {
-			"enum": [
-				"bundled",
-				"user",
-				"project"
-			],
+			"enum": ["bundled", "user", "project"],
 			"type": "string"
 		},
 		"SubagentStatus": {
-			"enum": [
-				"pending",
-				"running",
-				"completed",
-				"failed",
-				"aborted"
-			],
+			"enum": ["pending", "running", "completed", "failed", "aborted"],
 			"type": "string"
 		},
 		"TodoItem": {
@@ -2810,10 +2507,7 @@
 					}
 				}
 			},
-			"required": [
-				"content",
-				"status"
-			]
+			"required": ["content", "status"]
 		},
 		"TodoPhase": {
 			"type": "object",
@@ -2828,10 +2522,7 @@
 					}
 				}
 			},
-			"required": [
-				"name",
-				"tasks"
-			]
+			"required": ["name", "tasks"]
 		},
 		"ContextUsage": {
 			"type": "object",
@@ -2846,11 +2537,7 @@
 					"type": "number"
 				}
 			},
-			"required": [
-				"tokens",
-				"contextWindow",
-				"percent"
-			]
+			"required": ["tokens", "contextWindow", "percent"]
 		},
 		"QueuedMessagesState": {
 			"type": "object",
@@ -2873,10 +2560,7 @@
 					"default": 0
 				}
 			},
-			"required": [
-				"steering",
-				"followUp"
-			],
+			"required": ["steering", "followUp"],
 			"description": "Displayable queue-chip text for pending user-authored messages; accepted verbatim by `remove_queued_message`. Input the agent already took leads its list until the transcript records it."
 		},
 		"ToolDescriptor": {
@@ -2894,10 +2578,7 @@
 					"items": {}
 				}
 			},
-			"required": [
-				"name",
-				"description"
-			]
+			"required": ["name", "description"]
 		},
 		"Goal": {
 			"type": "object",
@@ -2927,15 +2608,7 @@
 					"type": "integer"
 				}
 			},
-			"required": [
-				"id",
-				"objective",
-				"status",
-				"tokensUsed",
-				"timeUsedSeconds",
-				"createdAt",
-				"updatedAt"
-			],
+			"required": ["id", "objective", "status", "tokensUsed", "timeUsedSeconds", "createdAt", "updatedAt"],
 			"description": "A tracked goal: its objective, lifecycle status, and resource accounting."
 		},
 		"GoalModeState": {
@@ -2945,10 +2618,7 @@
 					"type": "boolean"
 				},
 				"mode": {
-					"enum": [
-						"active",
-						"exiting"
-					],
+					"enum": ["active", "exiting"],
 					"type": "string"
 				},
 				"goal": {
@@ -2958,11 +2628,7 @@
 					"const": "completed"
 				}
 			},
-			"required": [
-				"enabled",
-				"mode",
-				"goal"
-			],
+			"required": ["enabled", "mode", "goal"],
 			"description": "Session goal mode; `mode` is `\"exiting\"` while a completed goal unwinds."
 		},
 		"GoalResult": {
@@ -2989,10 +2655,7 @@
 					]
 				}
 			},
-			"required": [
-				"goal",
-				"state"
-			],
+			"required": ["goal", "state"],
 			"description": "Outcome of every `goal` op; both fields are null when the session has no goal."
 		},
 		"LoopIterationsLimit": {
@@ -3008,11 +2671,7 @@
 					"type": "integer"
 				}
 			},
-			"required": [
-				"kind",
-				"initial",
-				"remaining"
-			],
+			"required": ["kind", "initial", "remaining"],
 			"description": "A loop bounded by a count of automatic iterations."
 		},
 		"LoopDurationLimit": {
@@ -3028,11 +2687,7 @@
 					"type": "integer"
 				}
 			},
-			"required": [
-				"kind",
-				"durationMs",
-				"deadlineMs"
-			],
+			"required": ["kind", "durationMs", "deadlineMs"],
 			"description": "A loop bounded by time; `deadlineMs` is epoch milliseconds."
 		},
 		"LoopLimit": {
@@ -3056,21 +2711,14 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"command",
-				"until"
-			],
+			"required": ["command", "until"],
 			"description": "`--while`/`--until` gate: `until` continues while the command fails, otherwise while it succeeds."
 		},
 		"LoopState": {
 			"type": "object",
 			"properties": {
 				"state": {
-					"enum": [
-						"waiting",
-						"running",
-						"paused"
-					],
+					"enum": ["waiting", "running", "paused"],
 					"type": "string"
 				},
 				"limit": {
@@ -3080,16 +2728,11 @@
 					"$ref": "#/$defs/LoopCondition"
 				}
 			},
-			"required": [
-				"state"
-			],
+			"required": ["state"],
 			"description": "Loop mode: `waiting` for its first prompt, `running` its prompt, or `paused` until the next host prompt."
 		},
 		"SlowModeScope": {
-			"enum": [
-				"session",
-				"global"
-			],
+			"enum": ["session", "global"],
 			"type": "string",
 			"description": "Where `/slow` lives: persisted config shared by every session, or this session's flex tier."
 		},
@@ -3108,10 +2751,7 @@
 					"description": "Percent of the low-priority allowance still available, when reported."
 				}
 			},
-			"required": [
-				"stage",
-				"resetsAtSec"
-			],
+			"required": ["stage", "resetsAtSec"],
 			"description": "Requests are served on the provider's low-priority (slow) lane."
 		},
 		"UsageLimitWrapUp": {
@@ -3129,10 +2769,7 @@
 					"description": "Epoch seconds when the limit that was hit resets, if reported."
 				}
 			},
-			"required": [
-				"stage",
-				"extraUsage"
-			],
+			"required": ["stage", "extraUsage"],
 			"description": "Requests run on a short wrap-up allowance past the limit."
 		},
 		"UsageLimitState": {
@@ -3147,13 +2784,7 @@
 			"description": "Provider-neutral state of an account past its usage limit, discriminated by `stage`."
 		},
 		"AdvisorStatus": {
-			"enum": [
-				"running",
-				"paused",
-				"quota_exhausted",
-				"error",
-				"no_model"
-			],
+			"enum": ["running", "paused", "quota_exhausted", "error", "no_model"],
 			"type": "string",
 			"description": "`paused`: turned off in the advisor roster (`enabled: false`). The process-wide `/pause` gate is not an advisor status."
 		},
@@ -3167,10 +2798,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"provider",
-				"id"
-			],
+			"required": ["provider", "id"],
 			"description": "The model an advisor runs on, by provider and id only; transport fields such as headers are never sent."
 		},
 		"AdvisorInfo": {
@@ -3187,10 +2815,7 @@
 					"description": "The model that reviews the turns. Present exactly when a live runtime is attached, including while `status` is `error` or `quota_exhausted`, where the advisor cannot review; absent when no runtime is attached."
 				}
 			},
-			"required": [
-				"name",
-				"status"
-			],
+			"required": ["name", "status"],
 			"description": "One configured advisor: its name, runtime status, and resolved model."
 		},
 		"SessionState": {
@@ -3412,9 +3037,7 @@
 					"default": null
 				}
 			},
-			"required": [
-				"sessionId"
-			]
+			"required": ["sessionId"]
 		},
 		"PublishedShellJob": {
 			"type": "object",
@@ -3441,13 +3064,7 @@
 					"type": "number"
 				}
 			},
-			"required": [
-				"id",
-				"token",
-				"label",
-				"observeOnly",
-				"streams"
-			]
+			"required": ["id", "token", "label", "observeOnly", "streams"]
 		},
 		"BashResult": {
 			"type": "object",
@@ -3562,15 +3179,7 @@
 					"description": "Set when the command overlapped another one on the session's persistent shell and ran in a fork of it."
 				}
 			},
-			"required": [
-				"output",
-				"cancelled",
-				"truncated",
-				"totalLines",
-				"totalBytes",
-				"outputLines",
-				"outputBytes"
-			]
+			"required": ["output", "cancelled", "truncated", "totalLines", "totalBytes", "outputLines", "outputBytes"]
 		},
 		"ShellForkOutcome": {
 			"type": "object",
@@ -3584,10 +3193,7 @@
 					"description": "It left background jobs running in the fork, where later commands' `jobs`, `wait` and `%N` miss them."
 				}
 			},
-			"required": [
-				"carried",
-				"jobs"
-			]
+			"required": ["carried", "jobs"]
 		},
 		"LineRange": {
 			"type": "object",
@@ -3599,10 +3205,7 @@
 					"type": "integer"
 				}
 			},
-			"required": [
-				"first",
-				"last"
-			]
+			"required": ["first", "last"]
 		},
 		"FastModeResult": {
 			"type": "object",
@@ -3617,10 +3220,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"enabled",
-				"active"
-			]
+			"required": ["enabled", "active"]
 		},
 		"CompactionResult": {
 			"type": "object",
@@ -3647,11 +3247,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"summary",
-				"firstKeptEntryId",
-				"tokensBefore"
-			]
+			"required": ["summary", "firstKeptEntryId", "tokensBefore"]
 		},
 		"ModelPickerRole": {
 			"type": "object",
@@ -3668,10 +3264,7 @@
 					"description": "Auto-selected: the role has no configured model."
 				}
 			},
-			"required": [
-				"role",
-				"label"
-			],
+			"required": ["role", "label"],
 			"description": "A role a model holds, as picker rows chip it."
 		},
 		"ModelPickerRow": {
@@ -3717,11 +3310,7 @@
 					"description": "The session runs this row: its model, or under `@` its active quick role."
 				}
 			},
-			"required": [
-				"provider",
-				"id",
-				"name"
-			],
+			"required": ["provider", "id", "name"],
 			"description": "One row of omp's session model picker."
 		},
 		"ModelPickerResult": {
@@ -3742,11 +3331,7 @@
 					"description": "Matching rows before `limit`."
 				}
 			},
-			"required": [
-				"rows",
-				"recent",
-				"total"
-			]
+			"required": ["rows", "recent", "total"]
 		},
 		"ModelCycleResult": {
 			"type": "object",
@@ -3761,10 +3346,7 @@
 					"$ref": "#/$defs/ThinkingLevel"
 				}
 			},
-			"required": [
-				"model",
-				"isScoped"
-			]
+			"required": ["model", "isScoped"]
 		},
 		"DiscoveredModel": {
 			"type": "object",
@@ -3808,14 +3390,7 @@
 					"description": "Null when the server does not report a limit."
 				}
 			},
-			"required": [
-				"id",
-				"name",
-				"reasoning",
-				"input",
-				"contextWindow",
-				"maxTokens"
-			],
+			"required": ["id", "name", "reasoning", "input", "contextWindow", "maxTokens"],
 			"description": "A model an endpoint offers, as `discover_provider_models` reports it."
 		},
 		"ThinkingLevelCycleResult": {
@@ -3825,9 +3400,7 @@
 					"$ref": "#/$defs/Effort"
 				}
 			},
-			"required": [
-				"level"
-			]
+			"required": ["level"]
 		},
 		"CancellationResult": {
 			"type": "object",
@@ -3836,9 +3409,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"cancelled"
-			]
+			"required": ["cancelled"]
 		},
 		"OpenSessionResult": {
 			"type": "object",
@@ -3856,11 +3427,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"cancelled",
-				"resumed",
-				"sessionId"
-			],
+			"required": ["cancelled", "resumed", "sessionId"],
 			"description": "`open_session` outcome; `resumed` is false when a fresh session was started."
 		},
 		"RemoveQueuedMessageResult": {
@@ -3881,9 +3448,7 @@
 					"description": "Only ever `true`: the images exceeded the transport limit and were omitted; the removal still happened."
 				}
 			},
-			"required": [
-				"removed"
-			]
+			"required": ["removed"]
 		},
 		"PromoteQueuedMessageResult": {
 			"type": "object",
@@ -3892,9 +3457,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"promoted"
-			]
+			"required": ["promoted"]
 		},
 		"RestoredQueuedMessage": {
 			"type": "object",
@@ -3916,9 +3479,7 @@
 					}
 				}
 			},
-			"required": [
-				"text"
-			],
+			"required": ["text"],
 			"description": "Queued user content withdrawn from the queue, as the editor would restore it."
 		},
 		"AbortAndRestoreQueueResult": {
@@ -3945,10 +3506,7 @@
 					"description": "Only ever `true`: even the text-only result exceeded the limit, so only an oldest-first prefix is listed."
 				}
 			},
-			"required": [
-				"steering",
-				"followUp"
-			],
+			"required": ["steering", "followUp"],
 			"description": "User-authored queued input withdrawn before the abort, oldest first."
 		},
 		"BranchMessage": {
@@ -3961,10 +3519,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"entryId",
-				"text"
-			]
+			"required": ["entryId", "text"]
 		},
 		"JobOutputStream": {
 			"type": "object",
@@ -3973,10 +3528,7 @@
 					"type": "string"
 				},
 				"kind": {
-					"enum": [
-						"pipe",
-						"file"
-					],
+					"enum": ["pipe", "file"],
 					"type": "string"
 				},
 				"producer": {
@@ -3986,12 +3538,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"id",
-				"kind",
-				"producer",
-				"consumer"
-			]
+			"required": ["id", "kind", "producer", "consumer"]
 		},
 		"BranchResult": {
 			"type": "object",
@@ -4003,10 +3550,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"text",
-				"cancelled"
-			]
+			"required": ["text", "cancelled"]
 		},
 		"NavigateTreeResult": {
 			"type": "object",
@@ -4023,9 +3567,7 @@
 					"description": "The target was a user message: its text, for the editor; the leaf moved to its parent."
 				}
 			},
-			"required": [
-				"cancelled"
-			]
+			"required": ["cancelled"]
 		},
 		"TokenUsage": {
 			"type": "object",
@@ -4050,13 +3592,7 @@
 					"default": 0
 				}
 			},
-			"required": [
-				"input",
-				"output",
-				"cacheRead",
-				"cacheWrite",
-				"total"
-			]
+			"required": ["input", "output", "cacheRead", "cacheWrite", "total"]
 		},
 		"SessionCredits": {
 			"type": "object",
@@ -4071,11 +3607,7 @@
 					"type": "number"
 				}
 			},
-			"required": [
-				"cost",
-				"committedCost",
-				"acuCost"
-			]
+			"required": ["cost", "committedCost", "acuCost"]
 		},
 		"PromptCacheColdReason": {
 			"type": "object",
@@ -4107,19 +3639,13 @@
 					"description": "`model` / `thinking`: the value the next request uses."
 				}
 			},
-			"required": [
-				"kind"
-			]
+			"required": ["kind"]
 		},
 		"PromptCacheWarming": {
 			"type": "object",
 			"properties": {
 				"state": {
-					"enum": [
-						"scheduled",
-						"refreshing",
-						"inactive"
-					],
+					"enum": ["scheduled", "refreshing", "inactive"],
 					"type": "string",
 					"description": "`scheduled`: a refresh decision is armed; `refreshing`: a refresh is in flight."
 				},
@@ -4136,18 +3662,13 @@
 					"description": "Why nothing is scheduled."
 				}
 			},
-			"required": [
-				"state"
-			]
+			"required": ["state"]
 		},
 		"PromptCacheStatus": {
 			"type": "object",
 			"properties": {
 				"state": {
-					"enum": [
-						"warm",
-						"cold"
-					],
+					"enum": ["warm", "cold"],
 					"type": "string",
 					"description": "`cold`: the next request rewrites the cached prefix."
 				},
@@ -4156,10 +3677,7 @@
 					"description": "Read off the transcript of a reopened session, not a response this process saw."
 				},
 				"tier": {
-					"enum": [
-						"short",
-						"long"
-					],
+					"enum": ["short", "long"],
 					"type": "string",
 					"description": "Retention tier the entry was written under: `short` (5m) or `long` (1h)."
 				},
@@ -4188,14 +3706,7 @@
 					"description": "omp's cache warmer; absent when the entry was inferred."
 				}
 			},
-			"required": [
-				"state",
-				"inferred",
-				"tier",
-				"touchedAt",
-				"cachedTokens",
-				"nextTokens"
-			]
+			"required": ["state", "inferred", "tier", "touchedAt", "cachedTokens", "nextTokens"]
 		},
 		"SessionAiu": {
 			"type": "object",
@@ -4209,10 +3720,7 @@
 					"description": "Calls whose billing frame never arrived; positive makes `nano` a lower bound."
 				}
 			},
-			"required": [
-				"nano",
-				"unknownCalls"
-			]
+			"required": ["nano", "unknownCalls"]
 		},
 		"SessionStats": {
 			"type": "object",
@@ -4313,10 +3821,7 @@
 					"description": "Opaque cursor for the next page; absent on the last page."
 				}
 			},
-			"required": [
-				"messages",
-				"totalMessages"
-			]
+			"required": ["messages", "totalMessages"]
 		},
 		"SlashCommandInput": {
 			"type": "object",
@@ -4339,9 +3844,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"name"
-			]
+			"required": ["name"]
 		},
 		"AvailableSlashCommand": {
 			"type": "object",
@@ -4371,10 +3874,7 @@
 					}
 				}
 			},
-			"required": [
-				"name",
-				"source"
-			]
+			"required": ["name", "source"]
 		},
 		"SessionEntries": {
 			"type": "object",
@@ -4398,10 +3898,7 @@
 					]
 				}
 			},
-			"required": [
-				"entries",
-				"leafId"
-			],
+			"required": ["entries", "leafId"],
 			"description": "OMP-native session entries in append order."
 		},
 		"SessionTree": {
@@ -4426,10 +3923,7 @@
 					]
 				}
 			},
-			"required": [
-				"tree",
-				"leafId"
-			],
+			"required": ["tree", "leafId"],
 			"description": "Raw session tree roots."
 		},
 		"SubagentSnapshot": {
@@ -4475,14 +3969,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"id",
-				"index",
-				"agent",
-				"agentSource",
-				"status",
-				"lastUpdate"
-			]
+			"required": ["id", "index", "agent", "agentSource", "status", "lastUpdate"]
 		},
 		"SubagentMessages": {
 			"type": "object",
@@ -4516,24 +4003,11 @@
 					}
 				}
 			},
-			"required": [
-				"sessionFile",
-				"fromByte",
-				"nextByte",
-				"reset",
-				"entries",
-				"messages"
-			],
+			"required": ["sessionFile", "fromByte", "nextByte", "reset", "entries", "messages"],
 			"description": "Incremental subagent transcript read."
 		},
 		"BtwStatus": {
-			"enum": [
-				"running",
-				"complete",
-				"cancelled",
-				"error",
-				"interrupted"
-			],
+			"enum": ["running", "complete", "cancelled", "error", "interrupted"],
 			"type": "string",
 			"description": "Side-question turn lifecycle; `interrupted` marks a turn whose process died while it ran."
 		},
@@ -4566,13 +4040,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"question",
-				"answer",
-				"status",
-				"createdAt",
-				"updatedAt"
-			],
+			"required": ["question", "answer", "status", "createdAt", "updatedAt"],
 			"description": "One question and its answer within a side-question topic."
 		},
 		"BtwHistoryRecord": {
@@ -4623,15 +4091,7 @@
 					}
 				}
 			},
-			"required": [
-				"question",
-				"answer",
-				"status",
-				"createdAt",
-				"updatedAt",
-				"id",
-				"leafId"
-			],
+			"required": ["question", "answer", "status", "createdAt", "updatedAt", "id", "leafId"],
 			"description": "A side-question topic: its first turn's fields plus follow-ups; the latest turn is the last follow-up, else the record."
 		},
 		"LoginProvider": {
@@ -4650,12 +4110,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"id",
-				"name",
-				"available",
-				"authenticated"
-			]
+			"required": ["id", "name", "available", "authenticated"]
 		},
 		"LogoutAccount": {
 			"type": "object",
@@ -4673,10 +4128,7 @@
 					"type": "string"
 				},
 				"type": {
-					"enum": [
-						"api_key",
-						"oauth"
-					],
+					"enum": ["api_key", "oauth"],
 					"type": "string"
 				},
 				"active": {
@@ -4687,14 +4139,7 @@
 					"description": "Present when signing out can also disconnect the account at the provider."
 				}
 			},
-			"required": [
-				"credentialId",
-				"provider",
-				"label",
-				"detail",
-				"type",
-				"active"
-			],
+			"required": ["credentialId", "provider", "label", "detail", "type", "active"],
 			"description": "A stored credential `logout` can remove; `active` marks credentials the session may be using."
 		},
 		"LogoutAccountConnection": {
@@ -4709,9 +4154,7 @@
 					"description": "Provider page where the connection can be managed."
 				}
 			},
-			"required": [
-				"disconnectLabel"
-			]
+			"required": ["disconnectLabel"]
 		},
 		"LogoutAccountLink": {
 			"type": "object",
@@ -4723,10 +4166,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"label",
-				"url"
-			]
+			"required": ["label", "url"]
 		},
 		"HandoffResult": {
 			"type": "object",
@@ -4746,55 +4186,27 @@
 			"description": "`agentInvoked: false` means the prompt completed locally and no `prompt_result` follows."
 		},
 		"AutoCompactionReason": {
-			"enum": [
-				"threshold",
-				"overflow",
-				"idle",
-				"incomplete"
-			],
+			"enum": ["threshold", "overflow", "idle", "incomplete"],
 			"type": "string"
 		},
 		"AutoCompactionAction": {
-			"enum": [
-				"context-full",
-				"remote",
-				"handoff",
-				"shake",
-				"spotlight",
-				"smolscan",
-				"snapcompact"
-			],
+			"enum": ["context-full", "remote", "handoff", "shake", "spotlight", "smolscan", "snapcompact"],
 			"type": "string"
 		},
 		"CacheWarmingPhase": {
-			"enum": [
-				"streaming",
-				"idle"
-			],
+			"enum": ["streaming", "idle"],
 			"type": "string"
 		},
 		"CacheWarmingMethod": {
-			"enum": [
-				"prewarm",
-				"replay"
-			],
+			"enum": ["prewarm", "replay"],
 			"type": "string"
 		},
 		"CacheWarmingOutcome": {
-			"enum": [
-				"hit",
-				"miss",
-				"error",
-				"aborted"
-			],
+			"enum": ["hit", "miss", "error", "aborted"],
 			"type": "string"
 		},
 		"NotifyType": {
-			"enum": [
-				"info",
-				"warning",
-				"error"
-			],
+			"enum": ["info", "warning", "error"],
 			"type": "string"
 		},
 		"AgentStartEvent": {
@@ -4811,9 +4223,7 @@
 					"description": "Calls of an unpaired assistant tail a continued run executes before its first model request."
 				}
 			},
-			"required": [
-				"type"
-			]
+			"required": ["type"]
 		},
 		"AgentEndEvent": {
 			"type": "object",
@@ -4855,10 +4265,7 @@
 					"additionalProperties": {}
 				}
 			},
-			"required": [
-				"type",
-				"messages"
-			]
+			"required": ["type", "messages"]
 		},
 		"TurnStartEvent": {
 			"type": "object",
@@ -4867,9 +4274,7 @@
 					"const": "turn_start"
 				}
 			},
-			"required": [
-				"type"
-			]
+			"required": ["type"]
 		},
 		"TurnEndEvent": {
 			"type": "object",
@@ -4887,11 +4292,7 @@
 					}
 				}
 			},
-			"required": [
-				"type",
-				"message",
-				"toolResults"
-			]
+			"required": ["type", "message", "toolResults"]
 		},
 		"MessageStartEvent": {
 			"type": "object",
@@ -4907,10 +4308,7 @@
 					"description": "Shared by the start, updates, and end of one message; unique per process."
 				}
 			},
-			"required": [
-				"type",
-				"message"
-			]
+			"required": ["type", "message"]
 		},
 		"MessageUpdateEvent": {
 			"type": "object",
@@ -4929,11 +4327,7 @@
 					"description": "Shared by the start, updates, and end of one message; unique per process."
 				}
 			},
-			"required": [
-				"type",
-				"message",
-				"assistantMessageEvent"
-			]
+			"required": ["type", "message", "assistantMessageEvent"]
 		},
 		"MessageEndEvent": {
 			"type": "object",
@@ -4949,10 +4343,7 @@
 					"description": "Shared by the start, updates, and end of one message; unique per process."
 				}
 			},
-			"required": [
-				"type",
-				"message"
-			]
+			"required": ["type", "message"]
 		},
 		"ToolExecutionStartEvent": {
 			"type": "object",
@@ -4971,11 +4362,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"type",
-				"toolCallId",
-				"toolName"
-			]
+			"required": ["type", "toolCallId", "toolName"]
 		},
 		"ToolExecutionUpdateEvent": {
 			"type": "object",
@@ -4992,11 +4379,7 @@
 				"args": {},
 				"partialResult": {}
 			},
-			"required": [
-				"type",
-				"toolCallId",
-				"toolName"
-			]
+			"required": ["type", "toolCallId", "toolName"]
 		},
 		"ToolStreamUpdateEvent": {
 			"type": "object",
@@ -5012,11 +4395,7 @@
 				},
 				"update": {}
 			},
-			"required": [
-				"type",
-				"toolCallId",
-				"toolName"
-			]
+			"required": ["type", "toolCallId", "toolName"]
 		},
 		"ToolExecutionEndEvent": {
 			"type": "object",
@@ -5035,11 +4414,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"type",
-				"toolCallId",
-				"toolName"
-			]
+			"required": ["type", "toolCallId", "toolName"]
 		},
 		"AutoCompactionStartEvent": {
 			"type": "object",
@@ -5054,11 +4429,7 @@
 					"$ref": "#/$defs/AutoCompactionAction"
 				}
 			},
-			"required": [
-				"type",
-				"reason",
-				"action"
-			]
+			"required": ["type", "reason", "action"]
 		},
 		"AutoCompactionEndEvent": {
 			"type": "object",
@@ -5086,12 +4457,7 @@
 					"description": "Compaction was skipped for a benign reason."
 				}
 			},
-			"required": [
-				"type",
-				"action",
-				"aborted",
-				"willRetry"
-			]
+			"required": ["type", "action", "aborted", "willRetry"]
 		},
 		"ManualCompactionStartEvent": {
 			"type": "object",
@@ -5104,9 +4470,7 @@
 					"description": "The `/compact <mode>` subcommand, when one was given."
 				}
 			},
-			"required": [
-				"type"
-			],
+			"required": ["type"],
 			"description": "A manual compaction began. Handoff mode leaves live turns running and applies between turns or when idle."
 		},
 		"ManualCompactionEndEvent": {
@@ -5131,10 +4495,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"type",
-				"aborted"
-			],
+			"required": ["type", "aborted"],
 			"description": "Outcome of the compaction announced by the matching `manual_compaction_start`."
 		},
 		"AutoRetryStartEvent": {
@@ -5159,13 +4520,7 @@
 					"type": "integer"
 				}
 			},
-			"required": [
-				"type",
-				"attempt",
-				"maxAttempts",
-				"delayMs",
-				"errorMessage"
-			]
+			"required": ["type", "attempt", "maxAttempts", "delayMs", "errorMessage"]
 		},
 		"AutoRetryEndEvent": {
 			"type": "object",
@@ -5193,11 +4548,7 @@
 					"default": []
 				}
 			},
-			"required": [
-				"type",
-				"success",
-				"attempt"
-			]
+			"required": ["type", "success", "attempt"]
 		},
 		"CacheWarmingStartEvent": {
 			"type": "object",
@@ -5218,13 +4569,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"type",
-				"phase",
-				"method",
-				"provider",
-				"model"
-			],
+			"required": ["type", "phase", "method", "provider", "model"],
 			"description": "A prompt-cache refresh was handed to the provider."
 		},
 		"CacheWarmingEndEvent": {
@@ -5257,14 +4602,7 @@
 					"description": "Why warming stopped; absent while it continues."
 				}
 			},
-			"required": [
-				"type",
-				"phase",
-				"method",
-				"provider",
-				"model",
-				"outcome"
-			],
+			"required": ["type", "phase", "method", "provider", "model", "outcome"],
 			"description": "Outcome of the refresh announced by the matching `cache_warming_start`."
 		},
 		"RetryFallbackAppliedEvent": {
@@ -5286,12 +4624,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"type",
-				"from",
-				"to",
-				"role"
-			]
+			"required": ["type", "from", "to", "role"]
 		},
 		"RetryFallbackSucceededEvent": {
 			"type": "object",
@@ -5306,11 +4639,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"type",
-				"model",
-				"role"
-			]
+			"required": ["type", "model", "role"]
 		},
 		"ModelChangedEvent": {
 			"type": "object",
@@ -5319,9 +4648,7 @@
 					"const": "model_changed"
 				}
 			},
-			"required": [
-				"type"
-			]
+			"required": ["type"]
 		},
 		"ConfigWarningsChangedEvent": {
 			"type": "object",
@@ -5330,9 +4657,7 @@
 					"const": "config_warnings_changed"
 				}
 			},
-			"required": [
-				"type"
-			]
+			"required": ["type"]
 		},
 		"AdvisorCostChangedEvent": {
 			"type": "object",
@@ -5341,9 +4666,7 @@
 					"const": "advisor_cost_changed"
 				}
 			},
-			"required": [
-				"type"
-			]
+			"required": ["type"]
 		},
 		"AdvisorYieldedEvent": {
 			"type": "object",
@@ -5352,9 +4675,7 @@
 					"const": "advisor_yielded"
 				}
 			},
-			"required": [
-				"type"
-			]
+			"required": ["type"]
 		},
 		"AdvisorCatchupStartEvent": {
 			"type": "object",
@@ -5370,10 +4691,7 @@
 					"description": "Named advisors being waited on; the default advisor is not listed."
 				}
 			},
-			"required": [
-				"type",
-				"advisors"
-			],
+			"required": ["type", "advisors"],
 			"description": "The primary loop is parked at a turn boundary until its advisors catch up on review."
 		},
 		"AdvisorCatchupEndEvent": {
@@ -5383,9 +4701,7 @@
 					"const": "advisor_catchup_end"
 				}
 			},
-			"required": [
-				"type"
-			],
+			"required": ["type"],
 			"description": "The wait announced by the matching `advisor_catchup_start` ended."
 		},
 		"TtsrTriggeredEvent": {
@@ -5403,10 +4719,7 @@
 					}
 				}
 			},
-			"required": [
-				"type",
-				"rules"
-			],
+			"required": ["type", "rules"],
 			"description": "Rule injection: a TTSR rule matched the stream and its text was injected. Each rule carries at least `name`, `path`, and `content`."
 		},
 		"TodoReminderEvent": {
@@ -5428,12 +4741,7 @@
 					"type": "integer"
 				}
 			},
-			"required": [
-				"type",
-				"todos",
-				"attempt",
-				"maxAttempts"
-			]
+			"required": ["type", "todos", "attempt", "maxAttempts"]
 		},
 		"TodoAutoClearEvent": {
 			"type": "object",
@@ -5442,9 +4750,7 @@
 					"const": "todo_auto_clear"
 				}
 			},
-			"required": [
-				"type"
-			]
+			"required": ["type"]
 		},
 		"TodoUpdatedEvent": {
 			"type": "object",
@@ -5459,10 +4765,7 @@
 					}
 				}
 			},
-			"required": [
-				"type",
-				"phases"
-			],
+			"required": ["type", "phases"],
 			"description": "The todo list was committed outside the native `todo` tool result path: a `todo` call inside an eval cell or through Cursor todo sync, or `/todo` and `set_todos`. A direct `todo` call reports its list in its tool result."
 		},
 		"IrcMessageEvent": {
@@ -5475,10 +4778,7 @@
 					"$ref": "#/$defs/CustomMessage"
 				}
 			},
-			"required": [
-				"type",
-				"message"
-			]
+			"required": ["type", "message"]
 		},
 		"NoticeEvent": {
 			"type": "object",
@@ -5496,11 +4796,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"type",
-				"level",
-				"message"
-			]
+			"required": ["type", "level", "message"]
 		},
 		"ThinkingLevelChangedEvent": {
 			"type": "object",
@@ -5520,9 +4816,7 @@
 					"description": "The level `auto` resolved to this turn, once classified."
 				}
 			},
-			"required": [
-				"type"
-			],
+			"required": ["type"],
 			"description": "The effective thinking level changed."
 		},
 		"GoalUpdatedEvent": {
@@ -5545,10 +4839,7 @@
 					"$ref": "#/$defs/GoalModeState"
 				}
 			},
-			"required": [
-				"type",
-				"goal"
-			],
+			"required": ["type", "goal"],
 			"description": "Goal mode changed, by a host `goal` command or the agent's `goal` tool."
 		},
 		"QueueUpdateEvent": {
@@ -5575,11 +4866,7 @@
 					"default": 0
 				}
 			},
-			"required": [
-				"type",
-				"steering",
-				"followUp"
-			],
+			"required": ["type", "steering", "followUp"],
 			"description": "Coalesced snapshot of the displayable steering/follow-up queue, sent whenever it changes."
 		},
 		"RpcAgentEvent": {
@@ -5721,17 +5008,11 @@
 					"description": "`bash` accepts `excludeFromContext`; require exactly true before sending excluded commands."
 				}
 			},
-			"required": [
-				"type"
-			],
+			"required": ["type"],
 			"description": "First frame after startup; transport fields are absent on servers without protocol v2."
 		},
 		"PromptStatus": {
-			"enum": [
-				"completed",
-				"aborted",
-				"error"
-			],
+			"enum": ["completed", "aborted", "error"],
 			"type": "string"
 		},
 		"PromptError": {
@@ -5758,10 +5039,7 @@
 					"description": "`cost_cap`: the session reached `session.maxCost` (`--max-cost`) and omp did not send the next request."
 				}
 			},
-			"required": [
-				"message",
-				"retryable"
-			],
+			"required": ["message", "retryable"],
 			"description": "Failure detail of a `prompt_result` with `status: \"error\"`."
 		},
 		"PromptResultEvent": {
@@ -5787,12 +5065,7 @@
 					"$ref": "#/$defs/PromptError"
 				}
 			},
-			"required": [
-				"type",
-				"agentInvoked",
-				"status",
-				"sessionSettled"
-			],
+			"required": ["type", "agentInvoked", "status", "sessionSettled"],
 			"description": "Terminal outcome of one accepted `prompt` / `abort_and_prompt`, keyed by request `id`."
 		},
 		"SessionSettledEvent": {
@@ -5802,9 +5075,7 @@
 					"const": "session_settled"
 				}
 			},
-			"required": [
-				"type"
-			],
+			"required": ["type"],
 			"description": "The session went quiet: the last run yielded and no background work can wake it."
 		},
 		"ExtensionError": {
@@ -5823,12 +5094,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"type",
-				"extensionPath",
-				"event",
-				"error"
-			]
+			"required": ["type", "extensionPath", "event", "error"]
 		},
 		"AvailableCommandsUpdateEvent": {
 			"type": "object",
@@ -5843,19 +5109,11 @@
 					}
 				}
 			},
-			"required": [
-				"type",
-				"commands"
-			],
+			"required": ["type", "commands"],
 			"description": "Slash-command catalog, pushed at startup and whenever command metadata changes."
 		},
 		"SubagentLifecycleStatus": {
-			"enum": [
-				"started",
-				"completed",
-				"failed",
-				"aborted"
-			],
+			"enum": ["started", "completed", "failed", "aborted"],
 			"type": "string"
 		},
 		"SubagentLifecyclePayload": {
@@ -5890,13 +5148,7 @@
 					"description": "The subagent runs as a detached background job."
 				}
 			},
-			"required": [
-				"id",
-				"agent",
-				"agentSource",
-				"status",
-				"index"
-			]
+			"required": ["id", "agent", "agentSource", "status", "index"]
 		},
 		"SubagentProgressPayload": {
 			"type": "object",
@@ -5932,13 +5184,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"index",
-				"agent",
-				"agentSource",
-				"task",
-				"progress"
-			]
+			"required": ["index", "agent", "agentSource", "task", "progress"]
 		},
 		"SubagentEventPayload": {
 			"type": "object",
@@ -5951,10 +5197,7 @@
 					"x-unknown-fallback": true
 				}
 			},
-			"required": [
-				"id",
-				"event"
-			]
+			"required": ["id", "event"]
 		},
 		"SubagentLifecycleEvent": {
 			"type": "object",
@@ -5966,10 +5209,7 @@
 					"$ref": "#/$defs/SubagentLifecyclePayload"
 				}
 			},
-			"required": [
-				"type",
-				"payload"
-			],
+			"required": ["type", "payload"],
 			"description": "A subagent started or ended; sent at subscription level \"progress\" or \"events\"."
 		},
 		"SubagentProgressEvent": {
@@ -5982,10 +5222,7 @@
 					"$ref": "#/$defs/SubagentProgressPayload"
 				}
 			},
-			"required": [
-				"type",
-				"payload"
-			],
+			"required": ["type", "payload"],
 			"description": "Aggregated subagent progress; sent at subscription level \"progress\" or \"events\"."
 		},
 		"SubagentEvent": {
@@ -5998,28 +5235,15 @@
 					"$ref": "#/$defs/SubagentEventPayload"
 				}
 			},
-			"required": [
-				"type",
-				"payload"
-			],
+			"required": ["type", "payload"],
 			"description": "A subagent's own session event; sent only at subscription level \"events\"."
 		},
 		"LivePhase": {
-			"enum": [
-				"connecting",
-				"listening",
-				"working",
-				"speaking",
-				"muted",
-				"error"
-			],
+			"enum": ["connecting", "listening", "working", "speaking", "muted", "error"],
 			"type": "string"
 		},
 		"LiveRole": {
-			"enum": [
-				"user",
-				"assistant"
-			],
+			"enum": ["user", "assistant"],
 			"type": "string"
 		},
 		"LivePhaseEvent": {
@@ -6032,10 +5256,7 @@
 					"$ref": "#/$defs/LivePhase"
 				}
 			},
-			"required": [
-				"type",
-				"phase"
-			]
+			"required": ["type", "phase"]
 		},
 		"LiveLevelsEvent": {
 			"type": "object",
@@ -6050,11 +5271,7 @@
 					"type": "number"
 				}
 			},
-			"required": [
-				"type",
-				"input",
-				"output"
-			],
+			"required": ["type", "input", "output"],
 			"description": "Microphone (`input`) and speaker (`output`) RMS in [0, 1], at most every 100 ms."
 		},
 		"LiveTranscriptEvent": {
@@ -6076,13 +5293,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"type",
-				"role",
-				"turn",
-				"text",
-				"final"
-			],
+			"required": ["type", "role", "turn", "text", "final"],
 			"description": "Accumulated text of one realtime turn; replaces earlier frames with the same `role` and `turn`."
 		},
 		"LiveEndEvent": {
@@ -6095,9 +5306,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"type"
-			],
+			"required": ["type"],
 			"description": "Sent exactly once when a live session ends; `error` carries the failure cause."
 		},
 		"DictationStateEvent": {
@@ -6110,19 +5319,11 @@
 					"type": "string"
 				},
 				"state": {
-					"enum": [
-						"starting",
-						"recording",
-						"transcribing"
-					],
+					"enum": ["starting", "recording", "transcribing"],
 					"type": "string"
 				}
 			},
-			"required": [
-				"type",
-				"captureId",
-				"state"
-			],
+			"required": ["type", "captureId", "state"],
 			"description": "State of one draft-only microphone capture."
 		},
 		"DictationTranscriptEvent": {
@@ -6138,11 +5339,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"type",
-				"captureId",
-				"text"
-			],
+			"required": ["type", "captureId", "text"],
 			"description": "Full accumulated draft preview; replaces the previous preview for this capture."
 		},
 		"DictationLevelsEvent": {
@@ -6158,11 +5355,7 @@
 					"type": "number"
 				}
 			},
-			"required": [
-				"type",
-				"captureId",
-				"level"
-			],
+			"required": ["type", "captureId", "level"],
 			"description": "Microphone RMS in [0, 1] while recording, at most every 100 ms; never sent after recording ends."
 		},
 		"DictationEndEvent": {
@@ -6181,11 +5374,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"type",
-				"captureId",
-				"text"
-			],
+			"required": ["type", "captureId", "text"],
 			"description": "Exactly one terminal frame per capture; text is the accumulated result."
 		},
 		"BtwDeltaEvent": {
@@ -6201,11 +5390,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"type",
-				"recordId",
-				"delta"
-			],
+			"required": ["type", "recordId", "delta"],
 			"description": "Text appended to the running side question's latest answer."
 		},
 		"BtwRecordEvent": {
@@ -6222,10 +5407,7 @@
 					"description": "Steering prompt from the `<inject>` block of a completed turn asked with `inject: true`, as the TUI sends it."
 				}
 			},
-			"required": [
-				"type",
-				"record"
-			],
+			"required": ["type", "record"],
 			"description": "Full side-question record on every lifecycle change (started, complete, cancelled, error); the last one per id wins."
 		},
 		"CommandOutputEvent": {
@@ -6238,10 +5420,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"type",
-				"text"
-			],
+			"required": ["type", "text"],
 			"description": "Output of a builtin slash command."
 		},
 		"LoopUpdatedEvent": {
@@ -6261,10 +5440,7 @@
 					]
 				}
 			},
-			"required": [
-				"type",
-				"loop"
-			],
+			"required": ["type", "loop"],
 			"description": "Loop mode changed: enabled, prompt set, paused, an iteration counted, or ended (`null`)."
 		},
 		"SessionInfoUpdateEvent": {
@@ -6280,10 +5456,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"type",
-				"sessionId"
-			],
+			"required": ["type", "sessionId"],
 			"description": "A builtin slash command changed the session title."
 		},
 		"ConfigUpdateEvent": {
@@ -6299,9 +5472,7 @@
 					"$ref": "#/$defs/ThinkingLevel"
 				}
 			},
-			"required": [
-				"type"
-			],
+			"required": ["type"],
 			"description": "A builtin slash command changed the model configuration."
 		},
 		"RpcFrameErrorEvent": {
@@ -6317,17 +5488,11 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"type",
-				"error"
-			],
+			"required": ["type", "error"],
 			"description": "An event could not fit within the transport limits and was dropped."
 		},
 		"WidgetPlacement": {
-			"enum": [
-				"aboveEditor",
-				"belowEditor"
-			],
+			"enum": ["aboveEditor", "belowEditor"],
 			"type": "string"
 		},
 		"SelectOptionDetail": {
@@ -6353,9 +5518,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"label"
-			]
+			"required": ["label"]
 		},
 		"AskQuestion": {
 			"type": "object",
@@ -6384,11 +5547,7 @@
 					"description": "Index into `options` of the recommended choice."
 				}
 			},
-			"required": [
-				"id",
-				"question",
-				"options"
-			],
+			"required": ["id", "question", "options"],
 			"description": "One question of an `ask` request; hosts always offer free text besides `options`."
 		},
 		"SelectUiRequest": {
@@ -6423,10 +5582,7 @@
 					"description": "Index into `options` to focus first."
 				},
 				"selectionMarker": {
-					"enum": [
-						"radio",
-						"checkbox"
-					],
+					"enum": ["radio", "checkbox"],
 					"type": "string",
 					"description": "Marker style for the first `markableCount` options."
 				},
@@ -6461,13 +5617,7 @@
 					"type": "integer"
 				}
 			},
-			"required": [
-				"type",
-				"id",
-				"method",
-				"title",
-				"options"
-			]
+			"required": ["type", "id", "method", "title", "options"]
 		},
 		"ConfirmUiRequest": {
 			"type": "object",
@@ -6491,13 +5641,7 @@
 					"type": "integer"
 				}
 			},
-			"required": [
-				"type",
-				"id",
-				"method",
-				"title",
-				"message"
-			]
+			"required": ["type", "id", "method", "title", "message"]
 		},
 		"InputUiRequest": {
 			"type": "object",
@@ -6536,12 +5680,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"type",
-				"id",
-				"method",
-				"title"
-			]
+			"required": ["type", "id", "method", "title"]
 		},
 		"EditorUiRequest": {
 			"type": "object",
@@ -6565,12 +5704,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"type",
-				"id",
-				"method",
-				"title"
-			]
+			"required": ["type", "id", "method", "title"]
 		},
 		"AskUiRequest": {
 			"type": "object",
@@ -6594,12 +5728,7 @@
 					"type": "integer"
 				}
 			},
-			"required": [
-				"type",
-				"id",
-				"method",
-				"questions"
-			],
+			"required": ["type", "id", "method", "questions"],
 			"description": "Every question of one extension `ui.askDialog` call; sent only after `set_ask_dialog` enables it."
 		},
 		"FormSpan": {
@@ -6609,18 +5738,11 @@
 					"type": "string"
 				},
 				"style": {
-					"enum": [
-						"code",
-						"strong",
-						"em",
-						"mark"
-					],
+					"enum": ["code", "strong", "em", "mark"],
 					"type": "string"
 				}
 			},
-			"required": [
-				"text"
-			],
+			"required": ["text"],
 			"description": "A run of inline text; a newline inside `text` is a hard line break."
 		},
 		"FormChoiceOption": {
@@ -6642,12 +5764,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"value",
-				"label",
-				"checked",
-				"disabled"
-			]
+			"required": ["value", "label", "checked", "disabled"]
 		},
 		"FormChoiceField": {
 			"type": "object",
@@ -6684,16 +5801,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"kind",
-				"name",
-				"multi",
-				"select",
-				"other",
-				"label",
-				"options",
-				"required"
-			],
+			"required": ["kind", "name", "multi", "select", "other", "label", "options", "required"],
 			"description": "A radio group, checkbox group or select. Empty `label`: the question is the text block before it."
 		},
 		"FormTextField": {
@@ -6745,17 +5853,7 @@
 					"type": "number"
 				}
 			},
-			"required": [
-				"kind",
-				"name",
-				"type",
-				"multiline",
-				"label",
-				"value",
-				"placeholder",
-				"required",
-				"rows"
-			]
+			"required": ["kind", "name", "type", "multiline", "label", "value", "placeholder", "required", "rows"]
 		},
 		"FormField": {
 			"anyOf": [
@@ -6783,11 +5881,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"kind",
-				"spans",
-				"heading"
-			]
+			"required": ["kind", "spans", "heading"]
 		},
 		"FormListBlock": {
 			"type": "object",
@@ -6808,11 +5902,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"kind",
-				"items",
-				"ordered"
-			]
+			"required": ["kind", "items", "ordered"]
 		},
 		"FormPreBlock": {
 			"type": "object",
@@ -6824,10 +5914,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"kind",
-				"text"
-			]
+			"required": ["kind", "text"]
 		},
 		"FormTableBlock": {
 			"type": "object",
@@ -6851,11 +5938,7 @@
 					"type": "integer"
 				}
 			},
-			"required": [
-				"kind",
-				"rows",
-				"headerRows"
-			]
+			"required": ["kind", "rows", "headerRows"]
 		},
 		"FormFieldBlock": {
 			"type": "object",
@@ -6867,10 +5950,7 @@
 					"$ref": "#/$defs/FormField"
 				}
 			},
-			"required": [
-				"kind",
-				"field"
-			]
+			"required": ["kind", "field"]
 		},
 		"FormBlock": {
 			"anyOf": [
@@ -6907,10 +5987,7 @@
 					}
 				}
 			},
-			"required": [
-				"title",
-				"blocks"
-			],
+			"required": ["title", "blocks"],
 			"description": "One titled part of a form. Pictures arrive as their alt text."
 		},
 		"FormUiRequest": {
@@ -6938,11 +6015,7 @@
 					"type": "integer"
 				}
 			},
-			"required": [
-				"type",
-				"id",
-				"method"
-			],
+			"required": ["type", "id", "method"],
 			"description": "Exactly one representation: HTML by default, or parsed sections when the host enables structured forms with set_ask_dialog."
 		},
 		"CancelUiRequest": {
@@ -6961,12 +6034,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"type",
-				"id",
-				"method",
-				"targetId"
-			],
+			"required": ["type", "id", "method", "targetId"],
 			"description": "Close the dialog opened by request `targetId`; a later answer to it is ignored."
 		},
 		"NotifyUiRequest": {
@@ -6988,12 +6056,7 @@
 					"$ref": "#/$defs/NotifyType"
 				}
 			},
-			"required": [
-				"type",
-				"id",
-				"method",
-				"message"
-			]
+			"required": ["type", "id", "method", "message"]
 		},
 		"SetStatusUiRequest": {
 			"type": "object",
@@ -7014,12 +6077,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"type",
-				"id",
-				"method",
-				"statusKey"
-			]
+			"required": ["type", "id", "method", "statusKey"]
 		},
 		"SetWidgetUiRequest": {
 			"type": "object",
@@ -7046,12 +6104,7 @@
 					"$ref": "#/$defs/WidgetPlacement"
 				}
 			},
-			"required": [
-				"type",
-				"id",
-				"method",
-				"widgetKey"
-			]
+			"required": ["type", "id", "method", "widgetKey"]
 		},
 		"SetTitleUiRequest": {
 			"type": "object",
@@ -7069,12 +6122,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"type",
-				"id",
-				"method",
-				"title"
-			]
+			"required": ["type", "id", "method", "title"]
 		},
 		"SetWorkingMessageUiRequest": {
 			"type": "object",
@@ -7092,11 +6140,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"type",
-				"id",
-				"method"
-			]
+			"required": ["type", "id", "method"]
 		},
 		"SetPanelUiRequest": {
 			"type": "object",
@@ -7111,10 +6155,7 @@
 					"const": "setPanel"
 				},
 				"position": {
-					"enum": [
-						"header",
-						"footer"
-					],
+					"enum": ["header", "footer"],
 					"type": "string"
 				},
 				"lines": {
@@ -7124,12 +6165,7 @@
 					}
 				}
 			},
-			"required": [
-				"type",
-				"id",
-				"method",
-				"position"
-			]
+			"required": ["type", "id", "method", "position"]
 		},
 		"CustomTextRow": {
 			"type": "object",
@@ -7141,10 +6177,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"kind",
-				"text"
-			]
+			"required": ["kind", "text"]
 		},
 		"CustomButtonRow": {
 			"type": "object",
@@ -7162,12 +6195,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"kind",
-				"id",
-				"text",
-				"disabled"
-			]
+			"required": ["kind", "id", "text", "disabled"]
 		},
 		"CustomViewRow": {
 			"anyOf": [
@@ -7198,12 +6226,7 @@
 					}
 				}
 			},
-			"required": [
-				"type",
-				"id",
-				"method",
-				"rows"
-			]
+			"required": ["type", "id", "method", "rows"]
 		},
 		"SetEditorTextUiRequest": {
 			"type": "object",
@@ -7221,22 +6244,14 @@
 					"type": "string"
 				},
 				"operation": {
-					"enum": [
-						"insert",
-						"replace"
-					],
+					"enum": ["insert", "replace"],
 					"type": "string"
 				},
 				"sessionId": {
 					"type": "string"
 				}
 			},
-			"required": [
-				"type",
-				"id",
-				"method",
-				"text"
-			]
+			"required": ["type", "id", "method", "text"]
 		},
 		"OpenUrlUiRequest": {
 			"type": "object",
@@ -7261,12 +6276,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"type",
-				"id",
-				"method",
-				"url"
-			]
+			"required": ["type", "id", "method", "url"]
 		},
 		"ExtensionUiRequest": {
 			"anyOf": [
@@ -7337,10 +6347,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"id",
-				"selectedOptions"
-			],
+			"required": ["id", "selectedOptions"],
 			"description": "Answer to one `ui.askDialog` question: exact option labels, plus optional free text."
 		},
 		"ValueUiResponse": {
@@ -7356,11 +6363,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"type",
-				"id",
-				"value"
-			],
+			"required": ["type", "id", "value"],
 			"description": "Answers a `select`, `input`, or `editor` request."
 		},
 		"ActionUiResponse": {
@@ -7376,11 +6379,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"type",
-				"id",
-				"actionId"
-			]
+			"required": ["type", "id", "actionId"]
 		},
 		"ConfirmUiResponse": {
 			"type": "object",
@@ -7395,11 +6394,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"type",
-				"id",
-				"confirmed"
-			],
+			"required": ["type", "id", "confirmed"],
 			"description": "Answers a `confirm` request."
 		},
 		"CancelUiResponse": {
@@ -7418,11 +6413,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"type",
-				"id",
-				"cancelled"
-			],
+			"required": ["type", "id", "cancelled"],
 			"description": "Dismisses a dialog; `timedOut` reports the host's own deadline (an `ask` dialog then takes its recommended answers, a `form` its defaults)."
 		},
 		"AnswersUiResponse": {
@@ -7441,11 +6432,7 @@
 					}
 				}
 			},
-			"required": [
-				"type",
-				"id",
-				"answers"
-			],
+			"required": ["type", "id", "answers"],
 			"description": "Answers an `ask` request: one `AskAnswer` per question, in question order."
 		},
 		"FormUiResponse": {
@@ -7463,11 +6450,7 @@
 					"additionalProperties": {}
 				}
 			},
-			"required": [
-				"type",
-				"id",
-				"formData"
-			],
+			"required": ["type", "id", "formData"],
 			"description": "Answers a `form` request, by control `name`: a string, or a string array for a multi-choice field. Choice values are option `value`s, or free text where `other` is set."
 		},
 		"DataUiResponse": {
@@ -7486,11 +6469,7 @@
 					"description": "Submitted values by control `name`: a string, a number, a string array, or a `<booldeck>` card's boolean (skipped cards omitted)."
 				}
 			},
-			"required": [
-				"type",
-				"id",
-				"data"
-			],
+			"required": ["type", "id", "data"],
 			"description": "Answers a `form` request with the submitted form data."
 		},
 		"ExtensionUiResponse": {
@@ -7540,13 +6519,7 @@
 					"additionalProperties": {}
 				}
 			},
-			"required": [
-				"type",
-				"id",
-				"toolCallId",
-				"toolName",
-				"arguments"
-			]
+			"required": ["type", "id", "toolCallId", "toolName", "arguments"]
 		},
 		"HostToolCancelRequest": {
 			"type": "object",
@@ -7561,11 +6534,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"type",
-				"id",
-				"targetId"
-			]
+			"required": ["type", "id", "targetId"]
 		},
 		"HostToolResultPayload": {
 			"type": "object",
@@ -7592,9 +6561,7 @@
 					"additionalProperties": {}
 				}
 			},
-			"required": [
-				"content"
-			],
+			"required": ["content"],
 			"description": "Tool output: content blocks plus optional details."
 		},
 		"HostToolUpdate": {
@@ -7610,11 +6577,7 @@
 					"$ref": "#/$defs/HostToolResultPayload"
 				}
 			},
-			"required": [
-				"type",
-				"id",
-				"partialResult"
-			],
+			"required": ["type", "id", "partialResult"],
 			"description": "Streams partial output of a pending host tool call."
 		},
 		"HostToolResult": {
@@ -7633,18 +6596,11 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"type",
-				"id",
-				"result"
-			],
+			"required": ["type", "id", "result"],
 			"description": "Completes a pending host tool call; `isError` surfaces the content as a tool error."
 		},
 		"HostUriOperation": {
-			"enum": [
-				"read",
-				"write"
-			],
+			"enum": ["read", "write"],
 			"type": "string"
 		},
 		"HostUriRequest": {
@@ -7667,12 +6623,7 @@
 					"description": "Present for write operations."
 				}
 			},
-			"required": [
-				"type",
-				"id",
-				"operation",
-				"url"
-			]
+			"required": ["type", "id", "operation", "url"]
 		},
 		"HostUriCancelRequest": {
 			"type": "object",
@@ -7687,11 +6638,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"type",
-				"id",
-				"targetId"
-			]
+			"required": ["type", "id", "targetId"]
 		},
 		"HostUriResult": {
 			"type": "object",
@@ -7707,11 +6654,7 @@
 					"description": "Required for a successful read."
 				},
 				"contentType": {
-					"enum": [
-						"text/markdown",
-						"application/json",
-						"text/plain"
-					],
+					"enum": ["text/markdown", "application/json", "text/plain"],
 					"type": "string"
 				},
 				"notes": {
@@ -7730,10 +6673,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"type",
-				"id"
-			],
+			"required": ["type", "id"],
 			"description": "Completes a pending host URI request."
 		},
 		"RpcHostRequest": {
@@ -7798,18 +6738,11 @@
 					"description": "Machine-readable failure reason, when one applies."
 				}
 			},
-			"required": [
-				"type",
-				"command",
-				"success"
-			],
+			"required": ["type", "command", "success"],
 			"description": "Response to a command, correlated by `id`."
 		},
 		"ToolLoadMode": {
-			"enum": [
-				"essential",
-				"discoverable"
-			],
+			"enum": ["essential", "discoverable"],
 			"type": "string"
 		},
 		"HostToolDefinition": {
@@ -7839,11 +6772,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"name",
-				"description",
-				"parameters"
-			]
+			"required": ["name", "description", "parameters"]
 		},
 		"HostUriSchemeDefinition": {
 			"type": "object",
@@ -7861,9 +6790,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"scheme"
-			]
+			"required": ["scheme"]
 		},
 		"RpcNotification": {
 			"anyOf": [
@@ -7966,9 +6893,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"url"
-			]
+			"required": ["url"]
 		},
 		"GetGitlabDiffSliceResult": {
 			"type": "object",
@@ -7977,9 +6902,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"text"
-			]
+			"required": ["text"]
 		},
 		"GetWorkspacePresetsParams": {
 			"type": "object",
@@ -7988,9 +6911,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"cwd"
-			]
+			"required": ["cwd"]
 		},
 		"GetWorkspacePresetsResult": {
 			"type": "object",
@@ -8002,9 +6923,7 @@
 					}
 				}
 			},
-			"required": [
-				"names"
-			]
+			"required": ["names"]
 		},
 		"GetMentionCandidatesParams": {
 			"type": "object",
@@ -8013,9 +6932,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"token"
-			]
+			"required": ["token"]
 		},
 		"GetMentionCandidatesResult": {
 			"type": "object",
@@ -8027,9 +6944,7 @@
 					}
 				}
 			},
-			"required": [
-				"items"
-			]
+			"required": ["items"]
 		},
 		"GetInternalUrlCandidatesParams": {
 			"type": "object",
@@ -8038,9 +6953,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"token"
-			]
+			"required": ["token"]
 		},
 		"GetInternalUrlCandidatesResult": {
 			"type": "object",
@@ -8055,10 +6968,7 @@
 					}
 				}
 			},
-			"required": [
-				"prefix",
-				"items"
-			]
+			"required": ["prefix", "items"]
 		},
 		"ReviewForeignConfigParams": {
 			"type": "object",
@@ -8091,11 +7001,7 @@
 					}
 				}
 			},
-			"required": [
-				"sources",
-				"kept",
-				"skipped"
-			]
+			"required": ["sources", "kept", "skipped"]
 		},
 		"NegotiateProtocolParams": {
 			"type": "object",
@@ -8104,9 +7010,7 @@
 					"type": "integer"
 				}
 			},
-			"required": [
-				"protocolVersion"
-			]
+			"required": ["protocolVersion"]
 		},
 		"NegotiateProtocolResult": {
 			"type": "object",
@@ -8115,9 +7019,7 @@
 					"type": "integer"
 				}
 			},
-			"required": [
-				"protocolVersion"
-			]
+			"required": ["protocolVersion"]
 		},
 		"PromptParams": {
 			"type": "object",
@@ -8136,9 +7038,7 @@
 					"$ref": "#/$defs/StreamingBehavior"
 				}
 			},
-			"required": [
-				"message"
-			]
+			"required": ["message"]
 		},
 		"SteerParams": {
 			"type": "object",
@@ -8154,9 +7054,7 @@
 					"description": "Images attached to the message."
 				}
 			},
-			"required": [
-				"message"
-			]
+			"required": ["message"]
 		},
 		"FollowUpParams": {
 			"type": "object",
@@ -8172,9 +7070,7 @@
 					"description": "Images attached to the message."
 				}
 			},
-			"required": [
-				"message"
-			]
+			"required": ["message"]
 		},
 		"RemoveQueuedMessageParams": {
 			"type": "object",
@@ -8186,10 +7082,7 @@
 					"$ref": "#/$defs/QueuedMessageQueue"
 				}
 			},
-			"required": [
-				"message",
-				"queue"
-			]
+			"required": ["message", "queue"]
 		},
 		"PromoteQueuedMessageParams": {
 			"type": "object",
@@ -8198,9 +7091,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"message"
-			]
+			"required": ["message"]
 		},
 		"AbortAndPromptParams": {
 			"type": "object",
@@ -8216,9 +7107,7 @@
 					"description": "Images attached to the message."
 				}
 			},
-			"required": [
-				"message"
-			]
+			"required": ["message"]
 		},
 		"AbortAndDeliverQueueResult": {
 			"type": "object",
@@ -8227,9 +7116,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"aborted"
-			]
+			"required": ["aborted"]
 		},
 		"NewSessionParams": {
 			"type": "object",
@@ -8249,9 +7136,7 @@
 					"type": "number"
 				}
 			},
-			"required": [
-				"droppedCount"
-			]
+			"required": ["droppedCount"]
 		},
 		"OpenSessionParams": {
 			"type": "object",
@@ -8280,9 +7165,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"enabled"
-			]
+			"required": ["enabled"]
 		},
 		"SetSlowModeParams": {
 			"type": "object",
@@ -8291,9 +7174,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"enabled"
-			]
+			"required": ["enabled"]
 		},
 		"SetSlowModeResult": {
 			"type": "object",
@@ -8302,9 +7183,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"enabled"
-			]
+			"required": ["enabled"]
 		},
 		"GoalParams": {
 			"type": "object",
@@ -8319,9 +7198,7 @@
 					"type": "integer"
 				}
 			},
-			"required": [
-				"op"
-			]
+			"required": ["op"]
 		},
 		"SetAskDialogParams": {
 			"type": "object",
@@ -8334,9 +7211,7 @@
 					"description": "Also take the `ask` tool's whole form as one `form` request, instead of field by field."
 				}
 			},
-			"required": [
-				"enabled"
-			]
+			"required": ["enabled"]
 		},
 		"SetAskDialogResult": {
 			"type": "object",
@@ -8345,9 +7220,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"enabled"
-			]
+			"required": ["enabled"]
 		},
 		"GetAvailableCommandsResult": {
 			"type": "object",
@@ -8359,9 +7232,7 @@
 					}
 				}
 			},
-			"required": [
-				"commands"
-			]
+			"required": ["commands"]
 		},
 		"GetEntriesParams": {
 			"type": "object",
@@ -8381,9 +7252,7 @@
 					}
 				}
 			},
-			"required": [
-				"phases"
-			]
+			"required": ["phases"]
 		},
 		"SetTodosResult": {
 			"type": "object",
@@ -8395,9 +7264,7 @@
 					}
 				}
 			},
-			"required": [
-				"todoPhases"
-			]
+			"required": ["todoPhases"]
 		},
 		"SetHostToolsParams": {
 			"type": "object",
@@ -8409,9 +7276,7 @@
 					}
 				}
 			},
-			"required": [
-				"tools"
-			]
+			"required": ["tools"]
 		},
 		"SetHostToolsResult": {
 			"type": "object",
@@ -8423,9 +7288,7 @@
 					}
 				}
 			},
-			"required": [
-				"toolNames"
-			]
+			"required": ["toolNames"]
 		},
 		"SetHostUriSchemesParams": {
 			"type": "object",
@@ -8437,9 +7300,7 @@
 					}
 				}
 			},
-			"required": [
-				"schemes"
-			]
+			"required": ["schemes"]
 		},
 		"SetHostUriSchemesResult": {
 			"type": "object",
@@ -8451,9 +7312,7 @@
 					}
 				}
 			},
-			"required": [
-				"schemes"
-			]
+			"required": ["schemes"]
 		},
 		"SetSubagentSubscriptionParams": {
 			"type": "object",
@@ -8462,9 +7321,7 @@
 					"$ref": "#/$defs/SubagentSubscriptionLevel"
 				}
 			},
-			"required": [
-				"level"
-			]
+			"required": ["level"]
 		},
 		"SetSubagentSubscriptionResult": {
 			"type": "object",
@@ -8473,9 +7330,7 @@
 					"$ref": "#/$defs/SubagentSubscriptionLevel"
 				}
 			},
-			"required": [
-				"level"
-			]
+			"required": ["level"]
 		},
 		"SetEventFilterParams": {
 			"type": "object",
@@ -8497,9 +7352,7 @@
 					"$ref": "#/$defs/MessageUpdates"
 				}
 			},
-			"required": [
-				"events"
-			]
+			"required": ["events"]
 		},
 		"SetEventFilterResult": {
 			"type": "object",
@@ -8521,9 +7374,7 @@
 					"$ref": "#/$defs/MessageUpdates"
 				}
 			},
-			"required": [
-				"events"
-			]
+			"required": ["events"]
 		},
 		"GetSubagentsResult": {
 			"type": "object",
@@ -8535,9 +7386,7 @@
 					}
 				}
 			},
-			"required": [
-				"subagents"
-			]
+			"required": ["subagents"]
 		},
 		"GetSubagentMessagesParams": {
 			"type": "object",
@@ -8560,9 +7409,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"subagentId"
-			]
+			"required": ["subagentId"]
 		},
 		"CancelSubagentResult": {
 			"type": "object",
@@ -8571,9 +7418,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"cancelled"
-			]
+			"required": ["cancelled"]
 		},
 		"InspectJobOutputParams": {
 			"type": "object",
@@ -8585,9 +7430,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"jobId"
-			]
+			"required": ["jobId"]
 		},
 		"InspectJobOutputResult": {
 			"type": "object",
@@ -8605,10 +7448,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"streams",
-				"truncated"
-			]
+			"required": ["streams", "truncated"]
 		},
 		"CancelJobParams": {
 			"type": "object",
@@ -8617,9 +7457,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"jobId"
-			]
+			"required": ["jobId"]
 		},
 		"CancelJobResult": {
 			"type": "object",
@@ -8628,9 +7466,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"cancelled"
-			]
+			"required": ["cancelled"]
 		},
 		"SetSubagentSelectionParams": {
 			"type": "object",
@@ -8639,21 +7475,14 @@
 					"type": "string"
 				},
 				"field": {
-					"enum": [
-						"model",
-						"effort"
-					],
+					"enum": ["model", "effort"],
 					"type": "string"
 				},
 				"value": {
 					"type": "string"
 				}
 			},
-			"required": [
-				"subagentId",
-				"field",
-				"value"
-			]
+			"required": ["subagentId", "field", "value"]
 		},
 		"SetSubagentSelectionResult": {
 			"type": "object",
@@ -8665,9 +7494,7 @@
 					"$ref": "#/$defs/ConfiguredThinkingLevel"
 				}
 			},
-			"required": [
-				"model"
-			]
+			"required": ["model"]
 		},
 		"SteerSubagentParams": {
 			"type": "object",
@@ -8679,10 +7506,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"subagentId",
-				"message"
-			]
+			"required": ["subagentId", "message"]
 		},
 		"LiveStartParams": {
 			"type": "object",
@@ -8716,9 +7540,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"sdpOffer"
-			]
+			"required": ["sdpOffer"]
 		},
 		"LiveConnectResult": {
 			"type": "object",
@@ -8730,9 +7552,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"sdpAnswer"
-			]
+			"required": ["sdpAnswer"]
 		},
 		"LiveMuteParams": {
 			"type": "object",
@@ -8749,9 +7569,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"muted"
-			]
+			"required": ["muted"]
 		},
 		"DictationStartParams": {
 			"type": "object",
@@ -8760,9 +7578,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"captureId"
-			]
+			"required": ["captureId"]
 		},
 		"DictationStopResult": {
 			"type": "object",
@@ -8771,9 +7587,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"text"
-			]
+			"required": ["text"]
 		},
 		"SetModelParams": {
 			"type": "object",
@@ -8793,10 +7607,7 @@
 					"description": "Model role the switch records (a quick-role pick passes its role); default `default`. Nothing is persisted."
 				}
 			},
-			"required": [
-				"provider",
-				"modelId"
-			]
+			"required": ["provider", "modelId"]
 		},
 		"GetAvailableModelsResult": {
 			"type": "object",
@@ -8808,9 +7619,7 @@
 					}
 				}
 			},
-			"required": [
-				"models"
-			]
+			"required": ["models"]
 		},
 		"DiscoverProviderModelsParams": {
 			"type": "object",
@@ -8839,15 +7648,7 @@
 					}
 				},
 				"discoveryType": {
-					"enum": [
-						"ollama",
-						"llama.cpp",
-						"lm-studio",
-						"openai-models-list",
-						"proxy",
-						"litellm",
-						"openrouter"
-					],
+					"enum": ["ollama", "llama.cpp", "lm-studio", "openai-models-list", "proxy", "litellm", "openrouter"],
 					"type": "string",
 					"description": "The server's model-list protocol; `openai-models-list` by default."
 				},
@@ -8855,10 +7656,7 @@
 					"type": "integer"
 				}
 			},
-			"required": [
-				"api",
-				"baseUrl"
-			]
+			"required": ["api", "baseUrl"]
 		},
 		"DiscoverProviderModelsResult": {
 			"type": "object",
@@ -8870,9 +7668,7 @@
 					}
 				}
 			},
-			"required": [
-				"models"
-			]
+			"required": ["models"]
 		},
 		"GetModelPickerParams": {
 			"type": "object",
@@ -8895,9 +7691,7 @@
 					"description": "`auto` lets omp pick the effort per turn."
 				}
 			},
-			"required": [
-				"level"
-			]
+			"required": ["level"]
 		},
 		"GetAvailableThinkingLevelsResult": {
 			"type": "object",
@@ -8909,9 +7703,7 @@
 					}
 				}
 			},
-			"required": [
-				"levels"
-			]
+			"required": ["levels"]
 		},
 		"SetSteeringModeParams": {
 			"type": "object",
@@ -8920,9 +7712,7 @@
 					"$ref": "#/$defs/QueueMode"
 				}
 			},
-			"required": [
-				"mode"
-			]
+			"required": ["mode"]
 		},
 		"SetFollowUpModeParams": {
 			"type": "object",
@@ -8931,9 +7721,7 @@
 					"$ref": "#/$defs/QueueMode"
 				}
 			},
-			"required": [
-				"mode"
-			]
+			"required": ["mode"]
 		},
 		"SetInterruptModeParams": {
 			"type": "object",
@@ -8942,9 +7730,7 @@
 					"$ref": "#/$defs/InterruptMode"
 				}
 			},
-			"required": [
-				"mode"
-			]
+			"required": ["mode"]
 		},
 		"CompactParams": {
 			"type": "object",
@@ -8961,9 +7747,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"enabled"
-			]
+			"required": ["enabled"]
 		},
 		"SetCacheWarmingParams": {
 			"type": "object",
@@ -8972,9 +7756,7 @@
 					"$ref": "#/$defs/CacheWarmingMode"
 				}
 			},
-			"required": [
-				"mode"
-			]
+			"required": ["mode"]
 		},
 		"SetCacheWarmingResult": {
 			"type": "object",
@@ -8983,9 +7765,7 @@
 					"$ref": "#/$defs/CacheWarmingMode"
 				}
 			},
-			"required": [
-				"mode"
-			]
+			"required": ["mode"]
 		},
 		"SetAutoRetryParams": {
 			"type": "object",
@@ -8994,9 +7774,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"enabled"
-			]
+			"required": ["enabled"]
 		},
 		"BashParams": {
 			"type": "object",
@@ -9008,9 +7786,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"command"
-			]
+			"required": ["command"]
 		},
 		"EnsureLocalDirectoryResult": {
 			"type": "object",
@@ -9019,9 +7795,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"directory"
-			]
+			"required": ["directory"]
 		},
 		"SyncEditorDraftParams": {
 			"type": "object",
@@ -9033,10 +7807,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"sessionId",
-				"text"
-			]
+			"required": ["sessionId", "text"]
 		},
 		"GetSessionLeaseParams": {
 			"type": "object",
@@ -9048,9 +7819,7 @@
 					}
 				}
 			},
-			"required": [
-				"sessionIds"
-			]
+			"required": ["sessionIds"]
 		},
 		"GetSessionLeaseResult": {
 			"type": "object",
@@ -9068,10 +7837,7 @@
 					}
 				}
 			},
-			"required": [
-				"held",
-				"unknown"
-			]
+			"required": ["held", "unknown"]
 		},
 		"ExportHtmlParams": {
 			"type": "object",
@@ -9088,9 +7854,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"path"
-			]
+			"required": ["path"]
 		},
 		"SwitchSessionParams": {
 			"type": "object",
@@ -9120,9 +7884,7 @@
 					"description": "Stop the active turn and discard queued input before branching."
 				}
 			},
-			"required": [
-				"entryId"
-			]
+			"required": ["entryId"]
 		},
 		"ForkParams": {
 			"type": "object",
@@ -9147,9 +7909,7 @@
 					"description": "Instructions for the summarizer."
 				}
 			},
-			"required": [
-				"entryId"
-			]
+			"required": ["entryId"]
 		},
 		"SetLabelParams": {
 			"type": "object",
@@ -9161,9 +7921,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"entryId"
-			]
+			"required": ["entryId"]
 		},
 		"GetBranchMessagesResult": {
 			"type": "object",
@@ -9175,9 +7933,7 @@
 					}
 				}
 			},
-			"required": [
-				"messages"
-			]
+			"required": ["messages"]
 		},
 		"GetLastAssistantTextResult": {
 			"type": "object",
@@ -9193,9 +7949,7 @@
 					]
 				}
 			},
-			"required": [
-				"text"
-			]
+			"required": ["text"]
 		},
 		"SetSessionNameParams": {
 			"type": "object",
@@ -9204,9 +7958,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"name"
-			]
+			"required": ["name"]
 		},
 		"HandoffParams": {
 			"type": "object",
@@ -9229,9 +7981,7 @@
 					}
 				}
 			},
-			"required": [
-				"messages"
-			]
+			"required": ["messages"]
 		},
 		"GetMessagesPageParams": {
 			"type": "object",
@@ -9254,9 +8004,7 @@
 					}
 				}
 			},
-			"required": [
-				"providers"
-			]
+			"required": ["providers"]
 		},
 		"LoginParams": {
 			"type": "object",
@@ -9265,9 +8013,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"providerId"
-			]
+			"required": ["providerId"]
 		},
 		"LoginResult": {
 			"type": "object",
@@ -9276,9 +8022,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"providerId"
-			]
+			"required": ["providerId"]
 		},
 		"SetApiKeyParams": {
 			"type": "object",
@@ -9290,10 +8034,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"providerId",
-				"apiKey"
-			]
+			"required": ["providerId", "apiKey"]
 		},
 		"SetApiKeyResult": {
 			"type": "object",
@@ -9302,9 +8043,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"providerId"
-			]
+			"required": ["providerId"]
 		},
 		"GetLogoutAccountsParams": {
 			"type": "object",
@@ -9313,9 +8052,7 @@
 					"type": "string"
 				}
 			},
-			"required": [
-				"providerId"
-			]
+			"required": ["providerId"]
 		},
 		"GetLogoutAccountsResult": {
 			"type": "object",
@@ -9327,9 +8064,7 @@
 					}
 				}
 			},
-			"required": [
-				"accounts"
-			]
+			"required": ["accounts"]
 		},
 		"LogoutParams": {
 			"type": "object",
@@ -9341,17 +8076,11 @@
 					"type": "integer"
 				},
 				"action": {
-					"enum": [
-						"sign-out-local",
-						"disconnect"
-					],
+					"enum": ["sign-out-local", "disconnect"],
 					"type": "string"
 				}
 			},
-			"required": [
-				"providerId",
-				"credentialId"
-			]
+			"required": ["providerId", "credentialId"]
 		},
 		"LogoutResult": {
 			"type": "object",
@@ -9374,10 +8103,7 @@
 					"type": "integer"
 				}
 			},
-			"required": [
-				"text",
-				"cursor"
-			]
+			"required": ["text", "cursor"]
 		},
 		"PredictWordResult": {
 			"type": "object",
@@ -9393,9 +8119,7 @@
 					]
 				}
 			},
-			"required": [
-				"suffix"
-			]
+			"required": ["suffix"]
 		},
 		"PredictWordFeedbackParams": {
 			"type": "object",
@@ -9413,12 +8137,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"text",
-				"cursor",
-				"suggestion",
-				"accepted"
-			]
+			"required": ["text", "cursor", "suggestion", "accepted"]
 		},
 		"BtwParams": {
 			"type": "object",
@@ -9434,9 +8153,7 @@
 					"description": "Ask for a steering prompt for the main session in an `<inject>` block (the TUI's `btw.inject`); applies to this turn. Defaults to the `btw.inject` setting."
 				}
 			},
-			"required": [
-				"question"
-			]
+			"required": ["question"]
 		},
 		"BtwResult": {
 			"type": "object",
@@ -9445,9 +8162,7 @@
 					"$ref": "#/$defs/BtwHistoryRecord"
 				}
 			},
-			"required": [
-				"record"
-			]
+			"required": ["record"]
 		},
 		"BtwCancelParams": {
 			"type": "object",
@@ -9464,9 +8179,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"cancelled"
-			]
+			"required": ["cancelled"]
 		},
 		"GetBtwHistoryResult": {
 			"type": "object",
@@ -9478,28 +8191,20 @@
 					}
 				}
 			},
-			"required": [
-				"records"
-			]
+			"required": ["records"]
 		},
 		"ComposerPredictionFeedbackParams": {
 			"type": "object",
 			"properties": {
 				"action": {
-					"enum": [
-						"shown",
-						"accepted",
-						"dismissed"
-					],
+					"enum": ["shown", "accepted", "dismissed"],
 					"type": "string"
 				},
 				"rank": {
 					"type": "integer"
 				}
 			},
-			"required": [
-				"action"
-			]
+			"required": ["action"]
 		},
 		"AbortCompactionResult": {
 			"type": "object",
@@ -9508,9 +8213,7 @@
 					"type": "boolean"
 				}
 			},
-			"required": [
-				"aborted"
-			]
+			"required": ["aborted"]
 		}
 	}
 }

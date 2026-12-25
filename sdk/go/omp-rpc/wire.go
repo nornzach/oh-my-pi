@@ -247,12 +247,11 @@ func (v AudioFormat) MarshalJSON() ([]byte, error) {
 // Inline audio attachment carried in user or tool-result messages.
 type AudioContent struct {
 	// Base64-encoded audio bytes.
-	Data            string               `json:"data"`
-	MimeType        string               `json:"mimeType"`
-	Format          *StringOrAudioFormat `json:"format,omitempty"`
-	SampleRate      *float64             `json:"sampleRate,omitempty"`
-	DurationSeconds *float64             `json:"durationSeconds,omitempty"`
-	SourcePath      *string              `json:"sourcePath,omitempty"`
+	Data            string       `json:"data"`
+	MimeType        string       `json:"mimeType"`
+	Format          *AudioFormat `json:"format,omitempty"`
+	DurationSeconds *float64     `json:"durationSeconds,omitempty"`
+	SourcePath      *string      `json:"sourcePath,omitempty"`
 	// Extra holds undeclared keys and declared keys whose value did not decode (that field stays zero).
 	// Encoding writes them back, over a declared field with the same key.
 	Extra map[string]json.RawMessage `json:"-"`
@@ -269,7 +268,6 @@ func (v *AudioContent) decodeFrom(raw map[string]json.RawMessage) error {
 	d.required("data", &out.Data)
 	d.required("mimeType", &out.MimeType)
 	d.optional("format", &out.Format)
-	d.optional("sampleRate", &out.SampleRate)
 	d.optional("durationSeconds", &out.DurationSeconds)
 	d.optional("sourcePath", &out.SourcePath)
 	out.Extra = d.rest()
@@ -285,48 +283,52 @@ func (v AudioContent) MarshalJSON() ([]byte, error) {
 	return encodeObject(plain(v), `"type":"audio"`, v.Extra)
 }
 
-// StringOrAudioFormat holds exactly one of its fields, chosen by the JSON kind of the value.
-type StringOrAudioFormat struct {
-	String      *string
-	AudioFormat *AudioFormat
+type VideoReferenceMetadata struct {
+	DurationSeconds *float64 `json:"durationSeconds,omitempty"`
+	Width           *float64 `json:"width,omitempty"`
+	Height          *float64 `json:"height,omitempty"`
+	SourceFps       *float64 `json:"sourceFps,omitempty"`
+	HasAudio        *bool    `json:"hasAudio,omitempty"`
+	FileSize        *float64 `json:"fileSize,omitempty"`
+	// Extra holds undeclared keys and declared keys whose value did not decode (that field stays zero).
+	// Encoding writes them back, over a declared field with the same key.
+	Extra map[string]json.RawMessage `json:"-"`
 }
 
-func (v StringOrAudioFormat) MarshalJSON() ([]byte, error) {
-	switch {
-	case v.String != nil:
-		return json.Marshal(*v.String)
-	case v.AudioFormat != nil:
-		return json.Marshal(*v.AudioFormat)
-	}
-	return nil, emptyUnion("StringOrAudioFormat")
+func (v *VideoReferenceMetadata) UnmarshalJSON(data []byte) error {
+	return decodeWith(data, "VideoReferenceMetadata", v.decodeFrom)
 }
 
-func (v *StringOrAudioFormat) UnmarshalJSON(data []byte) error {
-	var out StringOrAudioFormat
-	var err error
-	switch jsonKind(data) {
-	case '"':
-		err = json.Unmarshal(data, &out.String)
-	case '{':
-		err = json.Unmarshal(data, &out.AudioFormat)
-	default:
-		return unexpectedKind("StringOrAudioFormat", data)
-	}
-	if err != nil {
-		return err
+func (v *VideoReferenceMetadata) decodeFrom(raw map[string]json.RawMessage) error {
+	var out VideoReferenceMetadata
+	d := fieldDecoder{raw: raw, owner: "VideoReferenceMetadata", open: true}
+	d.optional("durationSeconds", &out.DurationSeconds)
+	d.optional("width", &out.Width)
+	d.optional("height", &out.Height)
+	d.optional("sourceFps", &out.SourceFps)
+	d.optional("hasAudio", &out.HasAudio)
+	d.optional("fileSize", &out.FileSize)
+	out.Extra = d.rest()
+	if d.err != nil {
+		return d.err
 	}
 	*v = out
 	return nil
 }
 
+func (v VideoReferenceMetadata) MarshalJSON() ([]byte, error) {
+	type plain VideoReferenceMetadata
+	return encodeObject(plain(v), "", v.Extra)
+}
+
 // Video reference attachment carried in user or tool-result messages.
 type VideoReferenceContent struct {
-	VideoID    string                     `json:"videoId"`
-	SourcePath string                     `json:"sourcePath"`
-	MimeType   string                     `json:"mimeType"`
-	Preview    *ImageContent              `json:"preview,omitempty"`
-	Data       *string                    `json:"data,omitempty"`
-	Metadata   map[string]json.RawMessage `json:"metadata,omitempty"`
+	VideoID    string                  `json:"videoId"`
+	SourcePath string                  `json:"sourcePath"`
+	MimeType   string                  `json:"mimeType"`
+	Preview    *ImageContent           `json:"preview,omitempty"`
+	Data       *string                 `json:"data,omitempty"`
+	Metadata   *VideoReferenceMetadata `json:"metadata,omitempty"`
 	// Extra holds undeclared keys and declared keys whose value did not decode (that field stays zero).
 	// Encoding writes them back, over a declared field with the same key.
 	Extra map[string]json.RawMessage `json:"-"`

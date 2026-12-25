@@ -262,10 +262,18 @@ class AudioContent(TypedDict):
     data: str
     """Base64-encoded audio bytes."""
     mimeType: str
-    format: NotRequired[str | AudioFormat]
-    sampleRate: NotRequired[float]
+    format: NotRequired[AudioFormat]
     durationSeconds: NotRequired[float]
     sourcePath: NotRequired[str]
+
+
+class VideoReferenceMetadata(TypedDict):
+    durationSeconds: NotRequired[float]
+    width: NotRequired[float]
+    height: NotRequired[float]
+    sourceFps: NotRequired[float]
+    hasAudio: NotRequired[bool]
+    fileSize: NotRequired[float]
 
 
 class VideoReferenceContent(TypedDict):
@@ -276,7 +284,7 @@ class VideoReferenceContent(TypedDict):
     mimeType: str
     preview: NotRequired[ImageContent]
     data: NotRequired[str]
-    metadata: NotRequired[JsonObject]
+    metadata: NotRequired[VideoReferenceMetadata]
 
 
 class ToolCall(TypedDict):
@@ -2371,6 +2379,10 @@ parse_audio_format = cast("Decoder[AudioFormat]", open_record(None, None))
 
 parse_audio_content = cast("Decoder[AudioContent]", open_record("type", frozenset({"audio"})))
 """Decodes a `AudioContent` open record: checks the discriminator and keeps every key."""
+
+
+parse_video_reference_metadata = cast("Decoder[VideoReferenceMetadata]", open_record(None, None))
+"""Decodes a `VideoReferenceMetadata` open record: checks the discriminator and keeps every key."""
 
 
 parse_video_reference_content = cast("Decoder[VideoReferenceContent]", open_record("type", frozenset({"video"})))
@@ -5696,6 +5708,7 @@ __all__ = [
     "UserContent",
     "UserMessage",
     "VideoReferenceContent",
+    "VideoReferenceMetadata",
     "WidgetPlacement",
     "parse_abort_and_deliver_queue_result",
     "parse_abort_and_restore_queue_result",
@@ -5927,4 +5940,5 @@ __all__ = [
     "parse_user_content",
     "parse_user_message",
     "parse_video_reference_content",
+    "parse_video_reference_metadata",
 ]

@@ -341,6 +341,7 @@ import type {
 	RpcReloadPluginsResult,
 	RpcRemoveQueuedMessageResult,
 	RpcResponse,
+	RpcSamplingState,
 	RpcSessionState,
 	RpcSettingProvenance,
 	RpcSubagentSubscriptionLevel,
@@ -570,6 +571,21 @@ export function sanitizeRpcAudios(raw: unknown): AudioContent[] | undefined {
 		cleaned.push(audio);
 	}
 	return cleaned;
+}
+
+function buildRpcSamplingState(session: AgentSession): RpcSamplingState {
+	const overrides = session.sessionManager.getSamplingOverrides();
+	return {
+		...(session.agent.temperature !== undefined ? { temperature: session.agent.temperature } : {}),
+		...(session.agent.topP !== undefined ? { topP: session.agent.topP } : {}),
+		...(session.agent.topK !== undefined ? { topK: session.agent.topK } : {}),
+		doses: session.doses ?? null,
+		overrides: {
+			...(overrides?.temperature !== undefined ? { temperature: overrides.temperature } : {}),
+			...(overrides?.topP !== undefined ? { topP: overrides.topP } : {}),
+			...(overrides?.topK !== undefined ? { topK: overrides.topK } : {}),
+		},
+	};
 }
 
 /** A session-changing command, with `switch_session` resolved to the file it opens. */
@@ -4221,21 +4237,8 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 					slowModeEnabled: session.isSlowModeEnabled(),
 					slowModeScope: session.getSlowModeScope(),
 					usageLimit: session.getUsageLimitState(),
-					preferredModel: session.preferredModel ?? null,
-					sampling: (() => {
-						const overrides = session.sessionManager.getSamplingOverrides();
-						return {
-							...(session.agent.temperature !== undefined ? { temperature: session.agent.temperature } : {}),
-							...(session.agent.topP !== undefined ? { topP: session.agent.topP } : {}),
-							...(session.agent.topK !== undefined ? { topK: session.agent.topK } : {}),
-							doses: session.doses ?? null,
-							overrides: {
-								...(overrides?.temperature !== undefined ? { temperature: overrides.temperature } : {}),
-								...(overrides?.topP !== undefined ? { topP: overrides.topP } : {}),
-								...(overrides?.topK !== undefined ? { topK: overrides.topK } : {}),
-							},
-						};
-					})(),
+					preferredModel: remote ? null : (session.preferredModel ?? null),
+					sampling: buildRpcSamplingState(session),
 					advisorEnabled: advisorOverview.configured,
 					// Stopping the runtime keeps the last statuses for the status line; a disabled advisor reports no roster.
 					advisors: advisorOverview.configured
@@ -4334,17 +4337,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 					}
 				}
 				await session.setSamplingOverride(parameter, value === null ? undefined : value);
-				const overrides = session.sessionManager.getSamplingOverrides();
-				return success(id, "set_sampling_override", {
-					...(session.agent.temperature !== undefined ? { temperature: session.agent.temperature } : {}),
-					...(session.agent.topP !== undefined ? { topP: session.agent.topP } : {}),
-					...(session.agent.topK !== undefined ? { topK: session.agent.topK } : {}),
-					overrides: {
-						...(overrides?.temperature !== undefined ? { temperature: overrides.temperature } : {}),
-						...(overrides?.topP !== undefined ? { topP: overrides.topP } : {}),
-						...(overrides?.topK !== undefined ? { topK: overrides.topK } : {}),
-					},
-				});
+				return success(id, "set_sampling_override", buildRpcSamplingState(session));
 			}
 
 			case "get_session_oauth_accounts": {
@@ -4425,7 +4418,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 						session.sessionManager.getCwd(),
 						command.command,
 						command.prefix,
-						session.model,
+						collabController.guestState?.model ?? session.model,
 					);
 					return success(id, "get_command_arg_completions", {
 						items: items ?? [],
@@ -4953,11 +4946,11 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 				}
 				if (collabController.isGuest) {
 					if (collabController.state.readOnly) {
-						return success(id, "get_model_picker", { rows: [], recent: 0, total: 0 });
+						return success(id, "get_model_picker", { rows: [], recent: 0, total: 0, preferredModel: null });
 					}
 					const rawQuery = typeof command.query === "string" ? command.query.trim().toLowerCase() : "";
 					if (rawQuery.startsWith("@")) {
-						return success(id, "get_model_picker", { rows: [], recent: 0, total: 0 });
+						return success(id, "get_model_picker", { rows: [], recent: 0, total: 0, preferredModel: null });
 					}
 					const listed = await collabController.modelControl({ action: "list" });
 					if (listed?.action !== "list") {
@@ -4992,7 +4985,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 							...(overContext ? { overContext: true } : {}),
 						};
 					});
-					return success(id, "get_model_picker", { rows, recent: 0, total: matched.length });
+					return success(id, "get_model_picker", { rows, recent: 0, total: matched.length, preferredModel: null });
 				}
 				await session.modelRegistry.awaitBackgroundRefresh();
 				return success(id, "get_model_picker", modelPicker.query(command.query ?? "", limit));
@@ -6529,13 +6522,15 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 							rpcRuntimeOverriddenPaths.add(command.path);
 						}
 					} else {
-						if (command.value === undefined) setting.unset(session.settings);
-						else {
+						if (command.value === undefined) {
+							setting.unset(session.settings);
+							await session.settings.flush();
+						} else {
 							validateRpcSettingValue(command.path, command.value);
 							setting.set(session.settings, command.value as never);
+							await session.settings.flush();
 							await acknowledgeDefaultIfTracked(session.settings, setting);
 						}
-						await session.settings.flush();
 					}
 					const effectiveValue = setting.get(session.settings);
 					const advisorEnabled = command.path === "advisor.enabled" ? session.isAdvisorEnabled() : undefined;
