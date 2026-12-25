@@ -1157,6 +1157,7 @@ export class SelectorController {
 			agentTargets: targets?.length,
 			currentContextTokens,
 			currentSelector,
+			preferred: viewed.preferredModel,
 			taskModeKeys: targets ? undefined : this.ctx.keybindings.keysFor("app.model.selectTemporary"),
 			taskSelector,
 			quickRoles: quickRoleCycle?.models,
@@ -2295,7 +2296,8 @@ export class SelectorController {
 				historyMatcher,
 				projectName: path.basename(getProjectDir()),
 				completeSessions: listing.complete,
-				loadAllSessions: () => SessionManager.listAllForPicker(),
+				loadAllSessions: () =>
+					SessionManager.listAllForPicker(undefined, this.ctx.sessionManager.getLaunchSessionDir()),
 				loadFamilyTree: paths => readFamilyTree(paths),
 				pinnedIds,
 				// Tolerant of partial contexts and in-memory sessions (undefined file means no marker).
