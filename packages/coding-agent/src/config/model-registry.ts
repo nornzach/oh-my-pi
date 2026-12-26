@@ -1697,6 +1697,19 @@ export class ModelRegistry {
 	}
 
 	/**
+	 * Synchronously reload `models.yml` if its mtime on disk changed since the last load.
+	 * Safe to call while a background refresh is in flight, matching the immediate pre-queue
+	 * static reload in {@link refresh} so edited/removed static entries take effect without waiting.
+	 */
+	reloadStaticConfigIfChanged(): boolean {
+		if (this.#owner) return this.#owner.reloadStaticConfigIfChanged?.() ?? false;
+		if (this.#modelsConfigFile.getMtimeMs() === this.#lastStaticLoadMtime) return false;
+		this.#reloadStaticModels();
+		this.#catalogGeneration += 1;
+		return true;
+	}
+
+	/**
 	 * Refetch the lists a model view would show outdated: a cached row stays
 	 * fresh for hours, so models a provider added since would otherwise need a
 	 * manual refresh. Single-flight, and spaced by {@link DISCOVERY_RETRY_INTERVAL_MS}
@@ -6579,6 +6592,8 @@ export interface ModelRegistryOwner {
 	awaitBackgroundRefresh(): Promise<void>;
 	/** {@link ModelRegistry.refreshIfStale} on the owner. */
 	refreshIfStale(): Promise<boolean>;
+	/** {@link ModelRegistry.reloadStaticConfigIfChanged} on the owner. */
+	reloadStaticConfigIfChanged?(): boolean;
 	/** {@link ModelRegistry.awaitInitialBackgroundRefresh} on the owner. */
 	awaitInitialBackgroundRefresh(signal?: AbortSignal): Promise<void>;
 }

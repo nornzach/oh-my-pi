@@ -105,10 +105,10 @@ describe("dispatchRpcInputFrame", () => {
 		await flushMicrotasks();
 		expect(outputs).toHaveLength(0);
 
-		// abort_bash runs serially past the pending bash and resolves after handleCommand completes.
+		// abort_bash is also background-dispatched so it overtakes both a pending bash and any blocked serial command.
 		const abortAwait = dispatchRpcInputFrame({ id: "a1", type: "abort_bash" }, deps);
-		expect(abortAwait).toBeInstanceOf(Promise);
-		await abortAwait;
+		expect(abortAwait).toBeUndefined();
+		await flushMicrotasks();
 		expect(outputs).toEqual([ok("a1", "abort_bash")]);
 		// As `session.abortBash()` would, the abort cancels the in-flight bash.
 		bash.resolve(cancelledBash);
@@ -293,6 +293,31 @@ describe("RpcInputDispatcher", () => {
 		release.resolve();
 		await flushMicrotasks();
 		expect(ids()).toEqual(["abort", "slow"]);
+	});
+
+	test("cancel controls and read-only queries overtake a blocked serial command", async () => {
+		const blockedSerial = Promise.withResolvers<void>();
+		const { ids, dispatcher } = makeDeps({
+			set_auto_retry: () => blockedSerial.promise,
+			abort_bash: () => undefined,
+			abort_eval: () => undefined,
+			get_session_lease: () => ({ held: [], unknown: [] }),
+			get_skills: () => ({ skills: [] }),
+			get_settings_schema: () => ({ entries: [], tabs: [] }),
+		});
+		dispatcher.dispatch({ id: "serial", type: "set_auto_retry", enabled: true });
+		dispatcher.dispatch({ id: "c-bash", type: "abort_bash" });
+		dispatcher.dispatch({ id: "c-eval", type: "abort_eval" });
+		dispatcher.dispatch({ id: "q-lease", type: "get_session_lease", sessionIds: [] });
+		dispatcher.dispatch({ id: "q-skills", type: "get_skills" });
+		dispatcher.dispatch({ id: "q-schema", type: "get_settings_schema" });
+		await flushMicrotasks();
+		await flushMicrotasks();
+		expect(ids()).toEqual(["c-bash", "c-eval", "q-lease", "q-skills", "q-schema"]);
+
+		blockedSerial.resolve();
+		await dispatcher.drain();
+		expect(ids()).toEqual(["c-bash", "c-eval", "q-lease", "q-skills", "q-schema", "serial"]);
 	});
 
 	test("a prompt waits for an earlier session change without blocking a later abort", async () => {

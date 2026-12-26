@@ -4328,6 +4328,8 @@ type SubagentMessages struct {
 	Reset    bool                         `json:"reset"`
 	Entries  []map[string]json.RawMessage `json:"entries"`
 	Messages []AgentMessage               `json:"messages"`
+	// True when `maxBytes` bounded the read and more bytes remain in the file.
+	HasMore *bool `json:"hasMore,omitempty"`
 }
 
 func (v *SubagentMessages) UnmarshalJSON(data []byte) error {
@@ -4343,6 +4345,7 @@ func (v *SubagentMessages) decodeFrom(raw map[string]json.RawMessage) error {
 	d.required("reset", &out.Reset)
 	d.required("entries", &out.Entries)
 	d.required("messages", &out.Messages)
+	d.optional("hasMore", &out.HasMore)
 	if d.err != nil {
 		return d.err
 	}
@@ -10495,9 +10498,11 @@ func (c Commands) GetSubagents(ctx context.Context) ([]SubagentSnapshot, error) 
 
 // GetSubagentMessagesCommand holds the parameters of "get_subagent_messages".
 type GetSubagentMessagesCommand struct {
-	SubagentID  *string `json:"subagentId,omitempty"`
-	SessionFile *string `json:"sessionFile,omitempty"`
-	FromByte    *int64  `json:"fromByte,omitempty"`
+	SubagentID     *string `json:"subagentId,omitempty"`
+	SessionFile    *string `json:"sessionFile,omitempty"`
+	FromByte       *int64  `json:"fromByte,omitempty"`
+	IncludeEntries *bool   `json:"includeEntries,omitempty"`
+	MaxBytes       *int64  `json:"maxBytes,omitempty"`
 }
 
 // GetSubagentMessages sends "get_subagent_messages": Read a subagent transcript by id or registered session file (`subagentId` wins).

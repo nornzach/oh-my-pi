@@ -109,6 +109,7 @@ import type { MCPManager } from "../../mcp/manager";
 import { reconnectMcpManagerServer } from "../../mcp/oauth-reauth";
 import type { DroppedPrompt, RestoredQueuedMessage } from "../../session/agent-session-types";
 import { CACHE_WARMING_MODES } from "../../session/cache-warmer";
+import { readColdTransiently } from "../../session/cold-store";
 import { saveLocalHandoff } from "../../session/compaction/local-handoff";
 import { cfgExtendedContext } from "../../session/context-settings";
 import type { NewSessionOptions, SessionEntry } from "../../session/session-entries";
@@ -119,8 +120,9 @@ import {
 	resolveResumeTarget,
 } from "../../session/session-listing";
 import { SessionManager } from "../../session/session-manager";
+import { resolveBranchMode } from "../../session/session-context";
 import { setSessionPinned } from "../../session/session-pins";
-import { probeSessionLeases } from "../../session/session-storage";
+import { probeSessionLeasesAsync } from "../../session/lease-client";
 import { USER_INTERRUPT_LABEL } from "../../session/messages";
 import { createSkillPromptMessage } from "../skill-command";
 import { buildInteractiveSshArgs } from "../../ssh/connection-manager";
@@ -831,6 +833,7 @@ const BACKGROUND_COMMANDS: ReadonlySet<string> = new Set<RpcCommand["type"]>([
 	"get_workspace_presets",
 	"sync_editor_draft",
 	"bash",
+	"abort_bash",
 	"collab_join",
 	"collab_start",
 	"debug",
@@ -840,16 +843,59 @@ const BACKGROUND_COMMANDS: ReadonlySet<string> = new Set<RpcCommand["type"]>([
 	"host_dictation_cancel",
 	"host_dictation_start",
 	"host_dictation_stop",
+	"dictation_start",
+	"dictation_stop",
 	"eval",
+	"abort_eval",
+	"discover_provider_models",
+	"get_active_tools",
+	"get_advisor_status",
+	"get_agent_definitions",
+	"get_available_models",
+	"get_command_arg_completions",
+	"get_config_warnings",
+	"get_context_report",
 	"get_git_changes",
 	"get_git_diff",
+	"get_git_status",
+	"get_gui_themes",
+	"get_hooks",
+	"get_jobs",
+	"inspect_job_output",
+	"get_login_providers",
+	"get_marketplaces",
+	"get_mcp_servers",
+	"get_memory_activity",
+	"get_memory_overview",
+	"get_memory_report",
+	"get_model_picker",
+	"get_model_presets",
+	"get_model_role_metadata",
+	"get_model_roles",
 	"get_omp_update",
+	"get_plugin_detail",
+	"get_plugins",
+	"get_prompt_templates",
+	"get_providers",
 	"get_security_dashboard",
+	"get_security_scan",
+	"get_session_lease",
+	"get_settings_schema",
+	"get_skill_detail",
+	"get_skills",
+	"get_ssh_hosts",
+	"get_subagent_messages",
+	"get_subagents",
+	"get_theme_colors",
+	"get_themes",
 	"import_foreign_session",
 	"list_foreign_sessions",
 	"live_start",
 	"live_connect",
+	"live_stop",
+	"logout",
 	"mcp_reauth",
+	"mcp_reauth_cancel",
 	"mcp_test",
 	"pr_checkout",
 	"pr_create",
@@ -859,10 +905,15 @@ const BACKGROUND_COMMANDS: ReadonlySet<string> = new Set<RpcCommand["type"]>([
 	"pr_list",
 	"pr_repo",
 	"predict_word",
+	"review_foreign_config",
+	"abort_subagent",
+	"cancel_subagent",
+	"revive_subagent",
 	// Both reach the provider's reset-credit API.
 	"list_reset_credits",
 	"redeem_reset_credit",
 	"security_start",
+	"security_cancel",
 	"ssh_test",
 	"synthesize_speech",
 	"transcribe_audio",
@@ -882,6 +933,10 @@ const BACKGROUND_COMMANDS: ReadonlySet<string> = new Set<RpcCommand["type"]>([
 	"reload_plugins",
 	"reload",
 	"set_api_key",
+	"set_plugin_enabled",
+	"set_plugin_features",
+	"set_plugin_setting",
+	"delete_plugin_setting",
 	"share_session",
 	// Terminal handlers are synchronous up to the PTY call, so backgrounded
 	// keystrokes keep their arrival order and never wait behind a slow command.
@@ -1018,6 +1073,7 @@ const USER_INPUT_TYPES: Record<string, true> = {
 
 const SESSION_CHANGE_TYPES: Record<string, true> = {
 	clear_context: true,
+	drop_session: true,
 	new_session: true,
 	switch_session: true,
 	branch: true,
@@ -1586,18 +1642,38 @@ export async function openRpcSession(
 
 type RpcModelLookupSession = Pick<AgentSession, "getAvailableModels" | "modelRegistry">;
 
+const RPC_DISCOVERY_WAIT_MS = 4_000;
+
+async function awaitDiscoveryBounded(refresh: Promise<void>): Promise<boolean> {
+	const timeout = Promise.withResolvers<false>();
+	const timer = setTimeout(() => timeout.resolve(false), RPC_DISCOVERY_WAIT_MS);
+	try {
+		return await Promise.race([refresh.then(() => true as const), timeout.promise]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
 /**
  * The available model with exactly this provider and id. Models missing from
- * the current catalog wait for in-flight background discovery first: on cold
+ * the current catalog wait for in-flight background discovery first (bounded
+ * so a hanging discovery provider never wedges the serial RPC queue): on cold
  * start, discovery-backed providers (proxy / ollama / etc.) populate seconds
- * after session ready. Catalog hits skip the wait, so the RPC queue is not
- * stalled behind unrelated discovery.
+ * after session ready. Catalog hits skip the wait.
  */
-async function findRpcModel(session: RpcModelLookupSession, provider: string, modelId: string) {
+async function findRpcModel(
+	session: RpcModelLookupSession,
+	provider: string,
+	modelId: string,
+	onPending?: (refresh: Promise<void>) => void,
+) {
 	const find = () => session.getAvailableModels().find(m => m.provider === provider && m.id === modelId);
 	const model = find();
 	if (model) return model;
-	await session.modelRegistry.awaitBackgroundRefresh();
+	if (!session.modelRegistry.isBackgroundRefreshPending()) return undefined;
+	const refresh = session.modelRegistry.awaitBackgroundRefresh();
+	const completed = await awaitDiscoveryBounded(refresh);
+	if (!completed) onPending?.(refresh);
 	return find();
 }
 
@@ -1644,11 +1720,12 @@ async function findSessionFileById(
 async function resolveRequestedRpcModel(
 	session: RpcModelLookupSession,
 	command: { provider?: string; modelId?: string },
+	onPending?: (refresh: Promise<void>) => void,
 ): Promise<Model | undefined> {
 	const { provider, modelId } = command;
 	if (provider === undefined && modelId === undefined) return undefined;
 	if (provider === undefined || modelId === undefined) throw new Error("provider and modelId must be given together");
-	const model = await findRpcModel(session, provider, modelId);
+	const model = await findRpcModel(session, provider, modelId, onPending);
 	if (!model) throw new Error(`Model not found: ${provider}/${modelId}`);
 	return model;
 }
@@ -2388,6 +2465,8 @@ export interface RpcModeOptions {
 	createDictationController?: RpcDictationControllerFactory;
 	/** The session's MCP manager, so `/mcp` builtins resolve and reconnect live servers. */
 	mcpManager?: MCPManager;
+	/** Invoked immediately after the `ready` frame is emitted so deferred startup work never stalls cold start. */
+	onReady?: () => void;
 }
 
 /**
@@ -2440,23 +2519,94 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 	let mentionSessionId: string | undefined;
 	let mentionRequest: AbortController | undefined;
 	let internalUrlRequest: AbortController | undefined;
-	let meshWorkspace: string | undefined;
-	let releaseMesh: (() => void) | undefined;
-	const attachDesktopMesh = () => {
-		if (!setToolUIContext || headless || collabController.isGuest || isChatSession(session.sessionManager)) return;
-		const cwd = session.sessionManager.getCwd();
-		if (cwd === meshWorkspace) return;
+	let meshWorkspace: string | null = null;
+	let releaseMesh: (() => void) | null = null;
+	let deferredMeshTimer: NodeJS.Immediate | undefined;
+	const detachDesktopMesh = () => {
 		releaseMesh?.();
+		releaseMesh = null;
+		meshWorkspace = null;
+	};
+	const attachDesktopMesh = () => {
+		if (session.isDisposed || shutdownState.requested) {
+			detachDesktopMesh();
+			return;
+		}
+		if (collabController.isGuest || isChatSession(session.sessionManager)) {
+			detachDesktopMesh();
+			return;
+		}
+		const cwd = session.sessionManager.getCwd();
+		if (cwd === meshWorkspace && releaseMesh !== null) return;
+		detachDesktopMesh();
 		releaseMesh = bindAgentMesh(cwd, session.settings, session);
 		meshWorkspace = cwd;
 	};
 	session.addDisposer(() => {
 		mentionRequest?.abort();
 		internalUrlRequest?.abort();
-		releaseMesh?.();
+		if (deferredMeshTimer !== undefined) {
+			clearImmediate(deferredMeshTimer);
+			deferredMeshTimer = undefined;
+		}
+		detachDesktopMesh();
 		transcriptCache = undefined;
+		messagesPageCache = undefined;
 	});
 	let editorSnapshot: { sessionId: string; text: string } | undefined;
+	let messagesPageCache:
+		| {
+				sessionId: string;
+				messagesRef: readonly AgentMessage[];
+				messageCount: number;
+				lastMessageRef: AgentMessage | undefined;
+				entriesRef: readonly SessionEntry[];
+				entryCount: number;
+				leafId: string | null;
+				bodyRevision: number;
+				messages: AgentMessage[];
+		  }
+		| undefined;
+	const getCachedMessagesForPaging = (): {
+		sessionId: string;
+		leafId: string | null;
+		messages: AgentMessage[];
+	} => {
+		const sessionId = session.sessionManager.getSessionId();
+		const messagesRef = session.messages;
+		const messageCount = messagesRef.length;
+		const lastMessageRef = messagesRef.at(-1);
+		const entriesRef = session.sessionManager.getEntriesView();
+		const entryCount = entriesRef.length;
+		const leafId = session.sessionManager.getLeafId();
+		const bodyRevision = session.sessionManager.bodyRevision;
+		if (
+			messagesPageCache &&
+			messagesPageCache.sessionId === sessionId &&
+			messagesPageCache.messagesRef === messagesRef &&
+			messagesPageCache.messageCount === messageCount &&
+			messagesPageCache.lastMessageRef === lastMessageRef &&
+			messagesPageCache.entriesRef === entriesRef &&
+			messagesPageCache.entryCount === entryCount &&
+			messagesPageCache.leafId === leafId &&
+			messagesPageCache.bodyRevision === bodyRevision
+		) {
+			return messagesPageCache;
+		}
+		const messages = attachRpcMessageEntryIds(messagesRef, session.sessionManager.getBranch());
+		messagesPageCache = {
+			sessionId,
+			messagesRef,
+			messageCount,
+			lastMessageRef,
+			entriesRef,
+			entryCount,
+			leafId,
+			bodyRevision,
+			messages,
+		};
+		return messagesPageCache;
+	};
 	// Cache the projected full display transcript across sequential get_transcript_page
 	// requests keyed by SessionManager's complete mutation stamp (sessionId, entries array ref,
 	// entryCount, leafId, bodyRevision) so multi-page loads stay O(N) and any append, rewrite,
@@ -2469,6 +2619,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 				leafId: string | null;
 				bodyRevision: number;
 				messages: AgentMessage[];
+				entryIds: readonly string[];
 		  }
 		| undefined;
 	const getCachedTranscriptMessages = (): {
@@ -2476,6 +2627,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 		leafId: string | null;
 		bodyRevision: number;
 		messages: AgentMessage[];
+		entryIds: readonly string[];
 	} => {
 		const sessionId = session.sessionManager.getSessionId();
 		const entriesRef = session.sessionManager.getEntriesView();
@@ -2493,8 +2645,18 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			return transcriptCache;
 		}
 		const transcript = session.buildTranscriptSessionContext({ includeLiveTranscript: true });
-		const messages = attachRpcTranscriptEntryIds(transcript.messages, transcript.messageEntryIds ?? []);
-		transcriptCache = { sessionId, entriesRef, entryCount, leafId, bodyRevision, messages };
+		const entryIds = transcript.messageEntryIds ?? [];
+		if (transcript.messages.length !== entryIds.length)
+			throw new Error("RPC transcript entry ids do not match messages");
+		transcriptCache = {
+			sessionId,
+			entriesRef,
+			entryCount,
+			leafId,
+			bodyRevision,
+			messages: transcript.messages,
+			entryIds,
+		};
 		return transcriptCache;
 	};
 
@@ -2580,7 +2742,9 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 		sessionSettled: () => settleWatcher.isSettled(),
 		settledWithoutRun: () => void settleWatcher.check(),
 	});
-	const sessionEvents = new RpcSessionEventForwarder(output);
+	const sessionEvents = new RpcSessionEventForwarder(output, {
+		onRunStart: () => frameEncoder.reset(),
+	});
 
 	const pendingExtensionRequests = new RpcPendingExtensionRequests();
 	// OAuth UI bridge for mcp_reauth (C1): the browser URL rides the EXISTING
@@ -2642,13 +2806,16 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 		}
 	};
 	let sessionChangesInProgress = 0;
+	const isSessionChanging = () => sessionChangesInProgress > 0 || session.isSessionTransitioning;
 	const withSessionChange = async <T>(change: () => Promise<T>): Promise<T> => {
 		sessionChangesInProgress++;
+		frameEncoder.reset();
 		// The whole change is one unit of settlement: every prompt_result it causes comes before session_settled.
 		const releaseSettle = settleWatcher.hold();
 		try {
 			return await change();
 		} finally {
+			frameEncoder.reset();
 			sessionChangesInProgress--;
 			releaseSettle();
 		}
@@ -2689,7 +2856,12 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 					: hostTools,
 		);
 	const subagentRegistry = subagentEventBus
-		? new RpcSubagentRegistry(subagentEventBus, output, () => session.sessionFile)
+		? new RpcSubagentRegistry(
+				subagentEventBus,
+				output,
+				() => session.sessionFile,
+				() => session.sessionManager.getEntriesView(),
+			)
 		: undefined;
 	const planApprovalController = new RpcPlanApprovalController({
 		session,
@@ -3165,7 +3337,12 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 	const collabController = new RpcCollabController({
 		session,
 		eventBus: subagentEventBus,
-		output,
+		output: event => {
+			output(event);
+			if (isRecord(event) && event.type === "collab_state") {
+				attachDesktopMesh();
+			}
+		},
 		notify: (message, type) => rpcUiContext.notify(message, type),
 		select: (title, options, dialogOptions) => rpcUiContext.select(title, options, dialogOptions),
 		edit: (title, prefill, dialogOptions) => rpcUiContext.editor(title, prefill, dialogOptions),
@@ -3204,9 +3381,17 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 
 	let watchedCatalogRefresh: Promise<void> | undefined;
 	let unsubscribeCatalogLanded: (() => void) | undefined;
+	let catalogUpdateThrottleTimer: NodeJS.Timeout | undefined;
+	let lastIncrementalCatalogEmitAt = 0;
+	let pendingIncrementalCatalogEmit = false;
 
 	const disposeAndExit = async (exitCode = 0): Promise<never> => {
 		try {
+			if (catalogUpdateThrottleTimer !== undefined) {
+				clearTimeout(catalogUpdateThrottleTimer);
+				catalogUpdateThrottleTimer = undefined;
+			}
+			pendingIncrementalCatalogEmit = false;
 			unsubscribeCatalogLanded?.();
 			unsubscribeCatalogLanded = undefined;
 			watchedCatalogRefresh = undefined;
@@ -3385,17 +3570,27 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 		session.subscribeCommandMetadataChanged(() => {
 			void emitAvailableCommandsUpdate();
 		});
-		await emitAvailableCommandsUpdate();
+		// Startup slash commands were already discovered during `createAgentSession`; avoid re-scanning disk pre-`ready`.
+		await emitAvailableCommandsUpdate({ useWarmFileCommands: true });
 		await goalController.reconcile();
 		await goalController.settled();
 	};
 
 	// `--no-ui` hosts show no dialogs, so they cannot approve a plan (see `setPlanMode` below).
 	const hostFeatures: Record<SlashCommandHostFeature, boolean> = { plan: !options.headless, loop: true, goal: true };
-	const getAvailableCommands = async () =>
-		buildAvailableSlashCommands(session, hostFeatures, undefined, {
-			includeTuiOnlyBuiltins: true,
-		});
+	const getAvailableCommands = async (commandOptions?: { useWarmFileCommands?: boolean }) => {
+		if (!commandOptions?.useWarmFileCommands && session.hasPendingDeferredExtensions) {
+			await session.loadDeferredExtensions();
+		}
+		return buildAvailableSlashCommands(
+			session,
+			hostFeatures,
+			commandOptions?.useWarmFileCommands ? async () => [...session.slashCommands] : undefined,
+			{
+				includeTuiOnlyBuiltins: true,
+			},
+		);
+	};
 	// Plugin mutations and `reload` / `reload_plugins` run off the serial tail; one
 	// reload at a time, in arrival order, so an older reload never lands after a newer one.
 	let pluginReloadChain: Promise<unknown> = Promise.resolve();
@@ -3414,7 +3609,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 		);
 	const reloadPluginState = (): Promise<RpcReloadPluginsResult> => serializePluginReload(runReloadPluginsNow);
 	const syncPreciseModeFromSession = () => {
-		const restoredMode = session.sessionManager.buildSessionContext().mode;
+		const restoredMode = resolveBranchMode(session.sessionManager.getBranchView()).mode;
 		const canEnable =
 			restoredMode === "precise" &&
 			!session.restrictToolNames &&
@@ -3424,10 +3619,14 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 		session.setPreciseModeState(canEnable ? { enabled: true } : undefined);
 	};
 
-	const emitAvailableCommandsUpdate = async () => {
+	const hasExtraExtensionRoots = (): boolean => {
+		const roots = session.effectiveExtensionRoots;
+		return roots.explicit.length > 0 || roots.configured.length > 0 || roots.mode !== "merge";
+	};
+	const emitAvailableCommandsUpdate = async (commandOptions?: { useWarmFileCommands?: boolean }) => {
 		output({
 			type: "available_commands_update",
-			commands: await getAvailableCommands(),
+			commands: await getAvailableCommands(commandOptions),
 		});
 	};
 	const emitSessionInfoUpdate = () => {
@@ -3443,74 +3642,168 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 	// A session is named in the background, well after the commands that report it.
 	session.sessionManager.onSessionNameChanged(emitSessionInfoUpdate);
 
-	// Bound the background-discovery await used by model-listing commands.
-	// The RPC command queue is serial, so an unbounded
-	// `awaitBackgroundRefresh()` that stalls (headless provider/MCP discovery
-	// hanging) wedges every later command — including unrelated session
-	// switches and health probes — until the sidecar restarts. Racing it
-	// against a short timeout lets the command return current (possibly
-	// partial) models and unblock the queue; the refresh keeps running in the
-	// background and the next listing will reflect it once it completes.
-	const DISCOVERY_WAIT_MS = 4_000;
-	const awaitDiscoveryBounded = async (refresh: Promise<void>): Promise<boolean> => {
-		const timeout = Promise.withResolvers<false>();
-		const timer = setTimeout(() => timeout.resolve(false), DISCOVERY_WAIT_MS);
-		try {
-			return await Promise.race([refresh.then(() => true as const), timeout.promise]);
-		} finally {
-			clearTimeout(timer);
-		}
-	};
 	const modelCatalogSnapshot = (refreshPending: boolean): RpcAvailableModelsResult => ({
 		models: session.getAvailableModels(),
 		discoveryStates: session.modelRegistry.getProviderDiscoveryStates(),
 		refreshPending,
 		generation: session.modelRegistry.getCatalogGeneration(),
 	});
-	const modelCatalogUpdateFrame = (refreshPending = false): RpcModelCatalogUpdateFrame => ({
-		type: "model_catalog_update",
-		...modelCatalogSnapshot(refreshPending),
-		...buildRpcProvidersResult(session),
-	});
+	const modelCatalogUpdateFrame = (refreshPending = false): RpcModelCatalogUpdateFrame => {
+		const snapshot = modelCatalogSnapshot(refreshPending);
+		return {
+			type: "model_catalog_update",
+			...snapshot,
+			...buildRpcProvidersResult(session, snapshot.models),
+		};
+	};
 	let lastCatalogEventGeneration = -1;
 	let lastCatalogRefreshPending = false;
-	const emitModelCatalogUpdate = (refreshPending = watchedCatalogRefresh !== undefined, force = false): void => {
+	let lastReportedModelSignature = "";
+	const modelListSignature = (models: readonly Model[]): string =>
+		models.map(model => `${model.provider}\0${model.id}`).join("\n");
+	const recordReportedCatalog = (snapshot: RpcAvailableModelsResult): void => {
+		lastCatalogEventGeneration = Math.max(lastCatalogEventGeneration, snapshot.generation);
+		lastReportedModelSignature = modelListSignature(snapshot.models);
+	};
+	const emitModelCatalogUpdate = (
+		refreshPending = watchedCatalogRefresh !== undefined,
+		force = false,
+		onlyIfModelsChanged = false,
+	): void => {
 		if (collabController.isGuest) return;
 		const frame = modelCatalogUpdateFrame(refreshPending);
+		const signature = modelListSignature(frame.models);
 		const settledTransition = lastCatalogRefreshPending && !refreshPending;
+		if (onlyIfModelsChanged && !settledTransition && signature === lastReportedModelSignature) return;
 		if (!force && !settledTransition && frame.generation <= lastCatalogEventGeneration) return;
 		lastCatalogEventGeneration = Math.max(lastCatalogEventGeneration, frame.generation);
 		lastCatalogRefreshPending = refreshPending;
+		lastReportedModelSignature = signature;
 		output(frame);
 	};
+	const CATALOG_UPDATE_THROTTLE_MS = 250;
 	const watchCatalogRefresh = (refresh: Promise<void>): void => {
-		if (watchedCatalogRefresh === refresh) return;
+		// `awaitBackgroundRefresh()` returns a fresh wrapper Promise on every call;
+		// once a watch is active it stays attached until the entire refresh queue
+		// drains, so deduplicate on presence rather than Promise identity.
+		if (watchedCatalogRefresh !== undefined) return;
 		unsubscribeCatalogLanded?.();
 		unsubscribeCatalogLanded = undefined;
 		watchedCatalogRefresh = refresh;
 		lastCatalogRefreshPending = true;
 		lastCatalogEventGeneration = Math.max(lastCatalogEventGeneration, session.modelRegistry.getCatalogGeneration());
 		const unsubscribe = session.modelRegistry.onCatalogLanded(() => {
-			if (watchedCatalogRefresh === refresh) emitModelCatalogUpdate(true, true);
+			if (watchedCatalogRefresh !== refresh) return;
+			const now = Date.now();
+			const elapsed = now - lastIncrementalCatalogEmitAt;
+			if (elapsed >= CATALOG_UPDATE_THROTTLE_MS && catalogUpdateThrottleTimer === undefined) {
+				lastIncrementalCatalogEmitAt = now;
+				emitModelCatalogUpdate(true, true, true);
+				return;
+			}
+			pendingIncrementalCatalogEmit = true;
+			if (catalogUpdateThrottleTimer === undefined) {
+				const delayMs = Math.max(1, CATALOG_UPDATE_THROTTLE_MS - elapsed);
+				catalogUpdateThrottleTimer = setTimeout(() => {
+					catalogUpdateThrottleTimer = undefined;
+					if (!pendingIncrementalCatalogEmit || watchedCatalogRefresh !== refresh) return;
+					pendingIncrementalCatalogEmit = false;
+					lastIncrementalCatalogEmitAt = Date.now();
+					emitModelCatalogUpdate(true, true, true);
+				}, delayMs);
+			}
 		});
 		unsubscribeCatalogLanded = unsubscribe;
 		void refresh.finally(() => {
 			if (watchedCatalogRefresh !== refresh) return;
+			// A newer background refresh (e.g. from models.yml reload or login) may still
+			// be pending; keep watching until the entire refresh queue has drained.
+			if (session.modelRegistry.isBackgroundRefreshPending()) {
+				const nextRefresh = session.modelRegistry.awaitBackgroundRefresh();
+				if (nextRefresh !== refresh) {
+					watchedCatalogRefresh = undefined;
+					unsubscribeCatalogLanded?.();
+					unsubscribeCatalogLanded = undefined;
+					watchCatalogRefresh(nextRefresh);
+					return;
+				}
+			}
+			if (catalogUpdateThrottleTimer !== undefined) {
+				clearTimeout(catalogUpdateThrottleTimer);
+				catalogUpdateThrottleTimer = undefined;
+			}
+			const hadPendingIncremental = pendingIncrementalCatalogEmit;
+			pendingIncrementalCatalogEmit = false;
 			unsubscribeCatalogLanded?.();
 			unsubscribeCatalogLanded = undefined;
 			watchedCatalogRefresh = undefined;
-			emitModelCatalogUpdate(false);
+			emitModelCatalogUpdate(false, hadPendingIncremental);
 		});
 	};
-	const refreshModelCatalog = async (forceRefresh: boolean): Promise<RpcAvailableModelsResult> => {
-		const authGeneration = session.modelRegistry.authStorage.credentials.generation;
-		await session.modelRegistry.authStorage.credentials.reload();
-		const authChanged = session.modelRegistry.authStorage.credentials.generation !== authGeneration;
-		session.modelRegistry.refreshInBackground(forceRefresh || authChanged ? "online" : "online-if-uncached");
+	let inFlightCatalogKickoff: Promise<{ authChanged: boolean }> | undefined;
+	let inFlightUnforcedCatalogRefresh: Promise<RpcAvailableModelsResult> | undefined;
+	let inFlightForcedCatalogRefresh: Promise<RpcAvailableModelsResult> | undefined;
+	const kickoffCatalogRefresh = (forceRefresh: boolean): Promise<{ authChanged: boolean }> => {
+		if (!forceRefresh && inFlightCatalogKickoff) return inFlightCatalogKickoff;
+		const kickoff = (async () => {
+			const authGeneration = session.modelRegistry.authStorage.credentials.generation;
+			await session.modelRegistry.authStorage.credentials.reload();
+			const authChanged = session.modelRegistry.authStorage.credentials.generation !== authGeneration;
+			const staticConfigChanged = session.modelRegistry.reloadStaticConfigIfChanged();
+			if (
+				forceRefresh ||
+				authChanged ||
+				staticConfigChanged ||
+				!session.modelRegistry.isBackgroundRefreshPending()
+			) {
+				session.modelRegistry.refreshInBackground(forceRefresh || authChanged ? "online" : "online-if-uncached");
+			}
+			return { authChanged };
+		})();
+		inFlightCatalogKickoff = kickoff;
+		void kickoff.finally(() => {
+			if (inFlightCatalogKickoff === kickoff) inFlightCatalogKickoff = undefined;
+		});
+		return kickoff;
+	};
+	const runRefreshModelCatalog = async (forceRefresh: boolean): Promise<RpcAvailableModelsResult> => {
+		const { authChanged } = await kickoffCatalogRefresh(forceRefresh);
 		const refresh = session.modelRegistry.awaitBackgroundRefresh();
+		const mustWait = forceRefresh || authChanged || session.getAvailableModels().length === 0;
+		if (!mustWait) {
+			// Yield one macrotask so a cached/no-op refresh settles immediately without emitting `refreshPending: true`,
+			// while slow provider discovery returns the already-available models immediately instead of blocking 4s.
+			const macro = Promise.withResolvers<false>();
+			setImmediate(() => macro.resolve(false));
+			const settledFast = await Promise.race([refresh.then(() => true as const), macro.promise]);
+			const snapshot = modelCatalogSnapshot(!settledFast);
+			recordReportedCatalog(snapshot);
+			if (!settledFast) watchCatalogRefresh(refresh);
+			return snapshot;
+		}
 		const completed = await awaitDiscoveryBounded(refresh);
+		const snapshot = modelCatalogSnapshot(!completed);
+		recordReportedCatalog(snapshot);
 		if (!completed) watchCatalogRefresh(refresh);
-		return modelCatalogSnapshot(!completed);
+		return snapshot;
+	};
+	const refreshModelCatalog = (forceRefresh: boolean): Promise<RpcAvailableModelsResult> => {
+		if (forceRefresh) {
+			if (!inFlightForcedCatalogRefresh) {
+				const task = runRefreshModelCatalog(true).finally(() => {
+					if (inFlightForcedCatalogRefresh === task) inFlightForcedCatalogRefresh = undefined;
+				});
+				inFlightForcedCatalogRefresh = task;
+			}
+			return inFlightForcedCatalogRefresh;
+		}
+		if (!inFlightUnforcedCatalogRefresh) {
+			const task = runRefreshModelCatalog(false).finally(() => {
+				if (inFlightUnforcedCatalogRefresh === task) inFlightUnforcedCatalogRefresh = undefined;
+			});
+			inFlightUnforcedCatalogRefresh = task;
+		}
+		return inFlightUnforcedCatalogRefresh;
 	};
 
 	// Workspace-directory mutations surface streaming refusals with the
@@ -3569,6 +3862,10 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			// that prompt is admitted or fails, or when no prompt follows.
 			let releaseGoalFirstTurn: (() => void) | undefined;
 			try {
+				if (session.hasPendingDeferredExtensions) {
+					await session.loadDeferredExtensions();
+					if (!(await isCurrent())) return "cancelled";
+				}
 				// The client's user is attending: peers this instance is talking to get a fresh wake budget.
 				if (text.trim() || images?.length || audios?.length) agentMesh()?.noteUserInput();
 				const runner = session.extensionRunner;
@@ -3987,7 +4284,9 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 					return error(id, "branch", new SessionBusyError("branch the session").message, "session_busy");
 				}
 				const requestedModel =
-					command.type === "switch_session" ? await resolveRequestedRpcModel(session, command) : undefined;
+					command.type === "switch_session"
+						? await resolveRequestedRpcModel(session, command, watchCatalogRefresh)
+						: undefined;
 				const change: RpcSessionChangeCommand =
 					command.type === "switch_session"
 						? { ...command, sessionPath: await resolveRpcSessionPath(session.sessionManager, command) }
@@ -4049,6 +4348,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 					await emitAvailableCommandsUpdate();
 					emitSessionInfoUpdate();
 					syncPreciseModeFromSession();
+					attachDesktopMesh();
 				}
 				planApprovalController.syncArmed();
 				return success(id, result.type, result.data);
@@ -4128,7 +4428,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			}
 
 			case "open_session": {
-				const requestedModel = await resolveRequestedRpcModel(session, command);
+				const requestedModel = await resolveRequestedRpcModel(session, command, watchCatalogRefresh);
 				// Validation first, as for the other session changes.
 				const target = await findRpcOpenSessionTarget(session, command);
 				await stopDictationForSessionChange();
@@ -4156,6 +4456,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 					await emitAvailableCommandsUpdate();
 					emitSessionInfoUpdate();
 					syncPreciseModeFromSession();
+					attachDesktopMesh();
 				}
 				planApprovalController.syncArmed();
 				return success(id, "open_session", result);
@@ -4179,6 +4480,10 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 				return success(id, command.type, { directory });
 			}
 			case "get_state": {
+				const includeDump = command.includeDump === true;
+				if (includeDump && session.hasPendingDeferredExtensions) {
+					await session.loadDeferredExtensions();
+				}
 				// A goal exit triggered by the last turn restores tools asynchronously; report after it.
 				await goalController.settled();
 				const queuedMessages = session.getQueuedMessages();
@@ -4245,13 +4550,17 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 						? advisorOverview.advisors.map(({ name, status, model }) => ({ name, status, model }))
 						: [],
 					messageCount: session.messages.length,
-					systemPrompt: session.systemPrompt,
-					dumpTools: session.agent.state.tools.map(tool => ({
-						name: tool.name,
-						description: tool.description,
-						parameters: toolWireSchema(tool),
-						examples: tool.examples,
-					})),
+					...(includeDump
+						? {
+								systemPrompt: session.systemPrompt,
+								dumpTools: session.agent.state.tools.map(tool => ({
+									name: tool.name,
+									description: tool.description,
+									parameters: toolWireSchema(tool),
+									examples: tool.examples,
+								})),
+							}
+						: {}),
 					contextUsage: session.getContextUsage(),
 					compactionCount: session.sessionManager.getCompactionCount(),
 					scheduledPrompts: [...session.scheduledPrompts.prompts],
@@ -4712,6 +5021,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 				if (messageUpdates !== "full" && messageUpdates !== "delta") {
 					return error(id, "set_event_filter", 'messageUpdates must be "full" or "delta"');
 				}
+				subagentRegistry?.setMessageUpdates(messageUpdates);
 				return success(id, "set_event_filter", {
 					events: sessionEvents.setFilter(events, messageUpdates),
 					messageUpdates,
@@ -4736,9 +5046,21 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 					if (command.fromByte !== undefined && !Number.isFinite(command.fromByte)) {
 						return error(id, "get_subagent_messages", "fromByte must be a finite number");
 					}
+					if (
+						command.maxBytes !== undefined &&
+						(!Number.isSafeInteger(command.maxBytes) || command.maxBytes < 1)
+					) {
+						return error(id, "get_subagent_messages", "maxBytes must be a positive integer");
+					}
+					if (command.includeEntries !== undefined && typeof command.includeEntries !== "boolean") {
+						return error(id, "get_subagent_messages", "includeEntries must be a boolean");
+					}
 					await subagentRegistry.restorePersisted();
 					const sessionFile = subagentRegistry.resolveSessionFile(command);
-					const transcript = await readRpcSubagentTranscript(sessionFile, command.fromByte);
+					const transcript = await readRpcSubagentTranscript(sessionFile, command.fromByte, {
+						includeEntries: command.includeEntries,
+						maxBytes: command.maxBytes,
+					});
 					return success(id, "get_subagent_messages", transcript);
 				} catch (err) {
 					return error(id, "get_subagent_messages", err instanceof Error ? err.message : String(err));
@@ -4755,6 +5077,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			}
 
 			case "revive_subagent": {
+				if (session.isSessionTransitioning) await session.waitForSessionTransition();
 				if (collabController.reviveRemoteAgent(command.agentId)) {
 					return success(id, "revive_subagent", { ok: true });
 				}
@@ -4829,7 +5152,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 						return error(id, command.type, "The collaboration host did not confirm the model");
 					return success(id, command.type, result.model);
 				}
-				const model = await findRpcModel(session, command.provider, command.modelId);
+				const model = await findRpcModel(session, command.provider, command.modelId, watchCatalogRefresh);
 				if (!model) {
 					return error(id, "set_model", `Model not found: ${command.provider}/${command.modelId}`);
 				}
@@ -4987,7 +5310,17 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 					});
 					return success(id, "get_model_picker", { rows, recent: 0, total: matched.length, preferredModel: null });
 				}
-				await session.modelRegistry.awaitBackgroundRefresh();
+				if (session.modelRegistry.isBackgroundRefreshPending()) {
+					const refresh = session.modelRegistry.awaitBackgroundRefresh();
+					if (session.getAvailableModels().length > 0) {
+						// Models are already available: return immediately instead of stalling the
+						// serial RPC queue on slow provider discovery; push catalog updates as they land.
+						watchCatalogRefresh(refresh);
+					} else {
+						const completed = await awaitDiscoveryBounded(refresh);
+						if (!completed) watchCatalogRefresh(refresh);
+					}
+				}
 				return success(id, "get_model_picker", modelPicker.query(command.query ?? "", limit));
 			}
 
@@ -5259,6 +5592,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			// (the TUI's usage() path); the response reports the post-state.
 			case "set_force_tool": {
 				try {
+					if (session.hasPendingDeferredExtensions) await session.loadDeferredExtensions();
 					return success(id, "set_force_tool", applyRpcSetForceTool(session, command));
 				} catch (err) {
 					return error(id, "set_force_tool", err instanceof Error ? err.message : String(err));
@@ -5380,7 +5714,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 				if (!Array.isArray(sessionIds) || !sessionIds.every(sessionId => typeof sessionId === "string")) {
 					return error(id, "get_session_lease", "sessionIds must be an array of strings");
 				}
-				return success(id, "get_session_lease", probeSessionLeases(sessionIds));
+				return success(id, "get_session_lease", await probeSessionLeasesAsync(sessionIds));
 			}
 
 			case "export_html": {
@@ -5505,9 +5839,9 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 				attachDesktopMesh();
 				// Full display history (all messages on the active branch), NOT the
 				// LLM context window that get_messages returns.
-				const { messages } = getCachedTranscriptMessages();
+				const { messages, entryIds } = getCachedTranscriptMessages();
 				return success(id, "get_transcript", {
-					messages,
+					messages: readColdTransiently(() => attachRpcTranscriptEntryIds(messages, entryIds)),
 				});
 			}
 
@@ -5538,10 +5872,15 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			case "move_session": {
 				try {
 					const result = await applyRpcMoveSession(session, command.path, {
-						applyCwdChange: newCwd => rebindRpcSessionCwd(session, newCwd, reloadPluginState),
+						applyCwdChange: async newCwd => {
+							await rebindRpcSessionCwd(session, newCwd, reloadPluginState);
+							attachDesktopMesh();
+						},
 					});
+					attachDesktopMesh();
 					return success(id, "move_session", result);
 				} catch (err) {
+					attachDesktopMesh();
 					return workspaceError(id, "move_session", err);
 				}
 			}
@@ -5802,8 +6141,9 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 
 			case "collab_join": {
 				try {
-					const result = await collabController.join(command.link);
+					const result = await withSessionChange(async () => collabController.join(command.link));
 					syncPreciseModeFromSession();
+					attachDesktopMesh();
 					return success(id, "collab_join", result);
 				} catch (err: unknown) {
 					return error(id, "collab_join", err instanceof Error ? err.message : String(err));
@@ -5812,7 +6152,9 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 
 			case "collab_leave": {
 				try {
-					return success(id, "collab_leave", await collabController.leave());
+					const result = await withSessionChange(async () => collabController.leave());
+					attachDesktopMesh();
+					return success(id, "collab_leave", result);
 				} catch (err: unknown) {
 					return error(id, "collab_leave", err instanceof Error ? err.message : String(err));
 				}
@@ -5878,6 +6220,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 				}
 				await session.compact(command.customInstructions, { mode: "handoff" });
 				await planApprovalController.resetForSessionSwitch();
+				attachDesktopMesh();
 				return success(id, "handoff", {});
 			}
 
@@ -5892,9 +6235,9 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			}
 
 			case "get_messages_page": {
-				if (session.isStreaming || session.isCompacting)
+				if (session.isStreaming || session.isCompacting || isSessionChanging())
 					return error(id, "get_messages_page", RPC_MESSAGES_PAGE_BUSY_ERROR, "session_busy");
-				const messages = attachRpcMessageEntryIds(session.messages, session.sessionManager.getBranch());
+				const { sessionId, leafId, messages } = getCachedMessagesForPaging();
 				try {
 					return success(
 						id,
@@ -5902,11 +6245,11 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 						pageRpcMessages(
 							messages,
 							{
-								sessionId: session.sessionManager.getSessionId(),
-								leafId: session.sessionManager.getLeafId(),
+								sessionId,
+								leafId,
 								messageCount: messages.length,
 							},
-							{ cursor: command.cursor, limit: command.limit },
+							{ cursor: command.cursor, limit: command.limit, tail: command.tail },
 						),
 					);
 				} catch (pageError) {
@@ -5920,11 +6263,13 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			}
 
 			case "get_transcript_page": {
+				if (isSessionChanging())
+					return error(id, "get_transcript_page", RPC_MESSAGES_PAGE_BUSY_ERROR, "session_busy");
 				attachDesktopMesh();
 				// Always serve committed entries via paging (including during streaming and
 				// async compaction) so clients never fall back to a monolithic get_transcript.
 				// Mid-page commits or rewrites are caught by cursor snapshot validation (stale_cursor).
-				const { sessionId, leafId, bodyRevision, messages } = getCachedTranscriptMessages();
+				const { sessionId, leafId, bodyRevision, messages, entryIds } = getCachedTranscriptMessages();
 				try {
 					return success(
 						id,
@@ -5940,9 +6285,11 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 							{
 								cursor: command.cursor,
 								limit: command.limit,
+								tail: command.tail,
 								afterEntryId: command.afterEntryId,
 								expectedSessionId: command.expectedSessionId,
 								expectedBodyRevision: command.expectedBodyRevision,
+								entryIds,
 							},
 						),
 					);
@@ -6556,7 +6903,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			case "get_providers": {
 				try {
 					const catalog = await refreshModelCatalog(command.forceRefresh === true);
-					const result = { ...buildRpcProvidersResult(session), ...catalog };
+					const result = { ...buildRpcProvidersResult(session, catalog.models), ...catalog };
 					return success(id, "get_providers", result);
 				} catch (err: unknown) {
 					return error(id, "get_providers", err instanceof Error ? err.message : String(err));
@@ -6979,7 +7326,13 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			}
 
 			case "get_model_roles": {
-				return success(id, "get_model_roles", buildRpcModelRoles(session.settings, session.modelRegistry));
+				return success(
+					id,
+					"get_model_roles",
+					buildRpcModelRoles(session.settings, session.modelRegistry, {
+						deduplicatePools: command.deduplicatePools === true,
+					}),
+				);
 			}
 
 			case "set_model_role": {
@@ -7163,6 +7516,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 
 			case "get_hooks": {
 				try {
+					if (session.hasPendingDeferredExtensions) await session.loadDeferredExtensions();
 					const result = await buildRpcHooksResult(session);
 					return success(id, "get_hooks", result);
 				} catch (err: unknown) {
@@ -7172,6 +7526,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 
 			case "get_mcp_servers": {
 				try {
+					await session.startPendingMCPDiscovery();
 					const result = await buildRpcMcpServersResult(session);
 					return success(id, "get_mcp_servers", result);
 				} catch (err: unknown) {
@@ -7281,10 +7636,12 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			}
 
 			case "get_context_report": {
+				if (session.hasPendingDeferredExtensions) await session.loadDeferredExtensions();
 				return success(id, "get_context_report", buildRpcContextReport(session));
 			}
 
 			case "get_active_tools": {
+				if (session.hasPendingDeferredExtensions) await session.loadDeferredExtensions();
 				return success(id, "get_active_tools", buildRpcActiveTools(session));
 			}
 
@@ -7363,8 +7720,16 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 
 			case "set_plugin_enabled": {
 				try {
-					const result = await applyRpcPluginEnabled(session, command.pluginId, command.enabled, command.scope);
-					await reloadPluginState();
+					const result = await serializePluginReload(async () => {
+						const mutation = await applyRpcPluginEnabled(
+							session,
+							command.pluginId,
+							command.enabled,
+							command.scope,
+						);
+						await runReloadPluginsNow();
+						return mutation;
+					});
 					return success(id, "set_plugin_enabled", result);
 				} catch (err: unknown) {
 					return error(id, "set_plugin_enabled", err instanceof Error ? err.message : String(err));
@@ -7373,6 +7738,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 
 			case "mcp_action": {
 				try {
+					await session.startPendingMCPDiscovery();
 					const result = await applyRpcMcpAction(session, command.name, command.action, command.scope);
 					return success(id, "mcp_action", result);
 				} catch (err: unknown) {
@@ -7509,10 +7875,14 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 
 			case "marketplace_action": {
 				try {
-					const result = await applyRpcMarketplaceAction(session, command);
-					// Every successful mutation ends in the plugin-state reload so the
-					// GUI receives a fresh available_commands_update.
-					if (result.ok && command.action !== "list_available") await reloadPluginState();
+					const result =
+						command.action === "list_available"
+							? await applyRpcMarketplaceAction(session, command)
+							: await serializePluginReload(async () => {
+									const mutation = await applyRpcMarketplaceAction(session, command);
+									if (mutation.ok) await runReloadPluginsNow();
+									return mutation;
+								});
 					return success(id, "marketplace_action", result);
 				} catch (err: unknown) {
 					return error(id, "marketplace_action", err instanceof Error ? err.message : String(err));
@@ -7538,26 +7908,45 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			}
 
 			case "set_plugin_features": {
-				const result = await applyRpcSetPluginFeatures(session, command.pluginId, command.features, command.scope);
-				if (result.ok) await reloadPluginState();
+				const result = await serializePluginReload(async () => {
+					const mutation = await applyRpcSetPluginFeatures(
+						session,
+						command.pluginId,
+						command.features,
+						command.scope,
+					);
+					if (mutation.ok) await runReloadPluginsNow();
+					return mutation;
+				});
 				return success(id, "set_plugin_features", result);
 			}
 
 			case "set_plugin_setting": {
-				const result = await applyRpcSetPluginSetting(
-					session,
-					command.pluginId,
-					command.key,
-					command.value,
-					command.scope,
-				);
-				if (result.ok) await reloadPluginState();
+				const result = await serializePluginReload(async () => {
+					const mutation = await applyRpcSetPluginSetting(
+						session,
+						command.pluginId,
+						command.key,
+						command.value,
+						command.scope,
+					);
+					if (mutation.ok) await runReloadPluginsNow();
+					return mutation;
+				});
 				return success(id, "set_plugin_setting", result);
 			}
 
 			case "delete_plugin_setting": {
-				const result = await applyRpcDeletePluginSetting(session, command.pluginId, command.key, command.scope);
-				if (result.ok) await reloadPluginState();
+				const result = await serializePluginReload(async () => {
+					const mutation = await applyRpcDeletePluginSetting(
+						session,
+						command.pluginId,
+						command.key,
+						command.scope,
+					);
+					if (mutation.ok) await runReloadPluginsNow();
+					return mutation;
+				});
 				return success(id, "delete_plugin_setting", result);
 			}
 
@@ -7653,9 +8042,32 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 		}
 	};
 
+	const COMMANDS_REQUIRING_DEFERRED_EXTENSIONS: ReadonlySet<RpcCommand["type"]> = new Set<RpcCommand["type"]>([
+		"bash",
+		"btw",
+		"clear_context",
+		"collab_join",
+		"collab_leave",
+		"compact",
+		"eval",
+		"handoff",
+		"navigate_tree",
+		"omfg",
+		"switch_leaf",
+		"tan",
+	]);
+
 	const handleCommand = async (command: RpcCommand): Promise<RpcResponse> => {
-		if (!Object.hasOwn(SESSION_CHANGE_TYPES, command.type)) return handleCommandImpl(command);
-		return withSessionChange(() => handleCommandImpl(command));
+		if (!Object.hasOwn(SESSION_CHANGE_TYPES, command.type)) {
+			if (COMMANDS_REQUIRING_DEFERRED_EXTENSIONS.has(command.type) && session.hasPendingDeferredExtensions) {
+				await session.loadDeferredExtensions();
+			}
+			return handleCommandImpl(command);
+		}
+		return withSessionChange(async () => {
+			if (session.hasPendingDeferredExtensions) await session.loadDeferredExtensions();
+			return handleCommandImpl(command);
+		});
 	};
 
 	// Deferred shutdown (pi.shutdown() from an extension) must not kill the
@@ -7745,6 +8157,33 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			supportsBashExcludeFromContext: true,
 		});
 		startupSucceeded = true;
+		options.onReady?.();
+		deferredMeshTimer = setImmediate(() => {
+			deferredMeshTimer = undefined;
+			if (!session.isDisposed && !shutdownState.requested) {
+				try {
+					attachDesktopMesh();
+				} catch (meshError) {
+					logger.warn("Deferred RPC mesh attach failed", { error: String(meshError) });
+				}
+			}
+		});
+		if (session.hasPendingDeferredExtensions) {
+			void session
+				.loadDeferredExtensions()
+				.then(async () => {
+					if (!session.isDisposed && !shutdownState.requested) {
+						await emitAvailableCommandsUpdate({ useWarmFileCommands: !hasExtraExtensionRoots() });
+					}
+				})
+				.catch(deferredError => {
+					logger.warn("Deferred RPC extension loading failed", { error: String(deferredError) });
+				});
+		} else if (hasExtraExtensionRoots()) {
+			void emitAvailableCommandsUpdate({ useWarmFileCommands: false }).catch(refreshError => {
+				logger.warn("Deferred RPC slash command refresh failed", { error: String(refreshError) });
+			});
+		}
 	} catch (err) {
 		startupFailure = err instanceof Error ? err : new Error(String(err));
 		output(error(undefined, "startup", startupFailure.message));

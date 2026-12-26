@@ -4205,6 +4205,9 @@ pub struct SubagentMessages {
 	pub reset: bool,
 	pub entries: Vec<Map<String, Value>>,
 	pub messages: Vec<AgentMessage>,
+	/// True when `maxBytes` bounded the read and more bytes remain in the file.
+	#[serde(rename = "hasMore", default, skip_serializing_if = "Option::is_none")]
+	pub has_more: Option<bool>,
 }
 
 /// Side-question turn lifecycle; `interrupted` marks a turn whose process died while it ran.
@@ -6517,6 +6520,13 @@ pub struct OpenSessionParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GetStateParams {
+	/// Include `systemPrompt` and `dumpTools` for `/dump`-style inspection; omitted by default.
+	#[serde(rename = "includeDump", default, skip_serializing_if = "Option::is_none")]
+	pub include_dump: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SetFastModeParams {
 	pub enabled: bool,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -6637,6 +6647,10 @@ pub struct GetSubagentMessagesParams {
 	pub session_file: Option<String>,
 	#[serde(rename = "fromByte", default, skip_serializing_if = "Option::is_none")]
 	pub from_byte: Option<i64>,
+	#[serde(rename = "includeEntries", default, skip_serializing_if = "Option::is_none")]
+	pub include_entries: Option<bool>,
+	#[serde(rename = "maxBytes", default, skip_serializing_if = "Option::is_none")]
+	pub max_bytes: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -6983,6 +6997,9 @@ pub struct GetMessagesPageParams {
 	pub cursor: Option<String>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub limit: Option<i64>,
+	/// Start from the end of the snapshot and return the last page of messages in chronological order.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub tail: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -8481,6 +8498,10 @@ pub struct GetSubagentMessagesCommand {
 	pub session_file: Option<String>,
 	#[serde(rename = "fromByte", default, skip_serializing_if = "Option::is_none")]
 	pub from_byte: Option<i64>,
+	#[serde(rename = "includeEntries", default, skip_serializing_if = "Option::is_none")]
+	pub include_entries: Option<bool>,
+	#[serde(rename = "maxBytes", default, skip_serializing_if = "Option::is_none")]
+	pub max_bytes: Option<i64>,
 }
 
 impl Command for GetSubagentMessagesCommand {

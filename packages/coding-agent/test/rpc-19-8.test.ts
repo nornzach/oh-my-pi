@@ -132,10 +132,7 @@ describe("RPC 19.8.1 helpers", () => {
 			expect(customMessages).toHaveLength(1);
 			expect(customMessages[0]?.customType).toBe(BTW_INJECT_MESSAGE_TYPE);
 			expect(customMessages[0]?.queueChipText).toBe("Use bun:sqlite instead");
-			expect(customMessages[0]?.content).toEqual([
-				{ type: "text", text: "Use bun:sqlite instead" },
-				img,
-			]);
+			expect(customMessages[0]?.content).toEqual([{ type: "text", text: "Use bun:sqlite instead" }, img]);
 
 			turnGate.resolve();
 			await Bun.sleep(25);
@@ -423,6 +420,35 @@ describe("RPC 19.8.1 helpers", () => {
 		const openrouterIdx = providers.findIndex(p => p.id === "openrouter");
 		expect(stencilIdx).toBe(0);
 		expect(openrouterIdx).toBeGreaterThan(stencilIdx);
+	});
+
+	test("buildRpcProvidersResult reuses precomputedModels without calling getAvailableModels", () => {
+		let calls = 0;
+		const session = {
+			sessionId: "sess-providers-precomputed",
+			settings: Settings.isolated(),
+			getAvailableModels: () => {
+				calls++;
+				return [];
+			},
+			modelRegistry: {
+				getProviderBaseUrl: () => undefined,
+				authStorage: {
+					credentials: { list: () => [] },
+					keys: { source: () => undefined },
+					oauth: { identity: () => undefined },
+				},
+			},
+		};
+		const { providers } = buildRpcProvidersResult(
+			session as never,
+			[
+				{ provider: "openrouter", id: "m1" },
+				{ provider: "openrouter", id: "m2" },
+			] as never,
+		);
+		expect(calls).toBe(0);
+		expect(providers.find(p => p.id === "openrouter")?.modelCount).toBe(2);
 	});
 
 	test("sanitizeRpcAudios validates audio attachments and strips untrusted sourcePath", () => {

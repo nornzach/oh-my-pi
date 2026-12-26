@@ -126,7 +126,8 @@ export async function applyRpcReloadPlugins(
 	await refreshAgentDiscovery(cwd, session.effectiveExtensionRoots);
 	resetCapabilities();
 	await session.refreshSkills();
-	session.setSlashCommands(await loadSlashCommands({ cwd, extensionRoots: session.effectiveExtensionRoots }));
+	const loadedSlashCommands = await loadSlashCommands({ cwd, extensionRoots: session.effectiveExtensionRoots });
+	session.setSlashCommands(loadedSlashCommands);
 
 	// TUI MCPCommandController.reloadServers parity: full rediscovery with the
 	// same settings-derived filters as startup, serialized with every other
@@ -148,7 +149,7 @@ export async function applyRpcReloadPlugins(
 		});
 	}
 
-	const commands = await buildAvailableSlashCommands(session, hostFeatures, undefined, {
+	const commands = await buildAvailableSlashCommands(session, hostFeatures, async () => loadedSlashCommands, {
 		includeTuiOnlyBuiltins: true,
 	});
 	onCommandsRefreshed?.(commands);

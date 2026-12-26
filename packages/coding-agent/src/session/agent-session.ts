@@ -6461,7 +6461,21 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// providers never report `duration` (gitlab-duo) or stamp `timestamp` at
 		// request start. Persisted with the message and read on rebuild.
 		if (event.type === "message_end" && event.message.role === "assistant") {
-			event.message.completedAt = Date.now();
+			const completedAt = Date.now();
+			event.message.completedAt = completedAt;
+			const stateMessages = this.agent.state.messages;
+			for (let i = stateMessages.length - 1; i >= 0; i--) {
+				const candidate = stateMessages[i];
+				if (
+					candidate &&
+					candidate.role === "assistant" &&
+					candidate.timestamp === event.message.timestamp &&
+					candidate.completedAt === undefined
+				) {
+					candidate.completedAt = completedAt;
+					break;
+				}
+			}
 			this.requests.finish(event.message);
 			// The reply (or its error) settled: the branch's observation of it decides warmth from here.
 			this.#replyPendingFor = undefined;

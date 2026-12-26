@@ -33,7 +33,12 @@ import type {
 	UserContentBlock,
 } from "../types";
 import { normalizeSystemPrompts, normalizeToolCallId } from "../utils";
-import { clearStreamingPartialJson, kStreamingPartialJson } from "../utils/block-symbols";
+import {
+	appendStreamingArguments,
+	clearStreamingPartialJson,
+	kStreamingLastParseLen,
+	kStreamingPartialJson,
+} from "../utils/block-symbols";
 import { transportExhaustedMessages, withReplaySafeStreamRetry } from "../utils/empty-completion-retry";
 import { AssistantMessageEventStream } from "../utils/event-stream";
 import { rawSseEvent } from "../utils/sse-debug";
@@ -614,7 +619,10 @@ function interactionStatusError(
 // Streaming
 // ---------------------------------------------------------------------------
 
-type ToolCallBlock = ToolCall & { [kStreamingPartialJson]?: string };
+type ToolCallBlock = ToolCall & {
+	[kStreamingPartialJson]?: string;
+	[kStreamingLastParseLen]?: number;
+};
 
 type OpenStep =
 	| { kind: "thought"; contentIndex: number; block: ThinkingContent }
@@ -763,6 +771,7 @@ class InteractionStepFolder {
 				name,
 				arguments: parseStreamingJson<Record<string, unknown>>(initialArguments),
 				[kStreamingPartialJson]: initialArguments,
+				[kStreamingLastParseLen]: initialArguments.length,
 			};
 			this.#output.content.push(block);
 			const contentIndex = this.#output.content.length - 1;
@@ -808,9 +817,7 @@ class InteractionStepFolder {
 				return;
 			case "arguments_delta":
 				if (open.kind === "call" && delta.arguments) {
-					const partial = (open.block[kStreamingPartialJson] ?? "") + delta.arguments;
-					open.block[kStreamingPartialJson] = partial;
-					open.block.arguments = parseStreamingJson<Record<string, unknown>>(partial);
+					appendStreamingArguments(open.block, delta.arguments);
 					this.#onProgress();
 					this.#stream.push({
 						type: "toolcall_delta",

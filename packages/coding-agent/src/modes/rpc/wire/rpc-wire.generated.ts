@@ -1035,6 +1035,8 @@ export interface SubagentMessages {
 	reset: boolean;
 	entries: Record<string, unknown>[];
 	messages: AgentMessage[];
+	/** True when `maxBytes` bounded the read and more bytes remain in the file. */
+	hasMore?: boolean;
 }
 
 /** Side-question turn lifecycle; `interrupted` marks a turn whose process died while it ran. */
@@ -2162,6 +2164,11 @@ export interface OpenSessionParams {
 	modelId?: string;
 }
 
+export interface GetStateParams {
+	/** Include `systemPrompt` and `dumpTools` for `/dump`-style inspection; omitted by default. */
+	includeDump?: boolean;
+}
+
 export interface SetFastModeParams {
 	enabled: boolean;
 	ultrafast?: boolean;
@@ -2249,6 +2256,8 @@ export interface GetSubagentMessagesParams {
 	subagentId?: string;
 	sessionFile?: string;
 	fromByte?: number;
+	includeEntries?: boolean;
+	maxBytes?: number;
 }
 
 export interface CancelSubagentParams {
@@ -2493,6 +2502,8 @@ export interface GetMessagesResult {
 export interface GetMessagesPageParams {
 	cursor?: string;
 	limit?: number;
+	/** Start from the end of the snapshot and return the last page of messages in chronological order. */
+	tail?: boolean;
 }
 
 export interface GetLoginProvidersResult {
@@ -2604,7 +2615,7 @@ export interface RpcWireCommands {
 	new_session: { params: NewSessionParams; result: CancellationResult };
 	clear_context: { params: undefined; result: ClearContextResult };
 	open_session: { params: OpenSessionParams; result: OpenSessionResult };
-	get_state: { params: undefined; result: SessionState };
+	get_state: { params: GetStateParams; result: SessionState };
 	set_fast_mode: { params: SetFastModeParams; result: FastModeResult };
 	set_slow_mode: { params: SetSlowModeParams; result: SetSlowModeResult };
 	goal: { params: GoalParams; result: GoalResult };

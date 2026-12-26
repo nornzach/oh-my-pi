@@ -1243,6 +1243,8 @@ class SubagentMessages:
     """`fromByte` exceeded the file size and reading restarted at zero."""
     entries: tuple[JsonObject, ...]
     messages: tuple[AgentMessage, ...]
+    has_more: bool | None = None
+    """True when `maxBytes` bounded the read and more bytes remain in the file."""
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
@@ -3216,6 +3218,7 @@ def parse_subagent_messages(value: object, path: str = "SubagentMessages") -> Su
         reset=required(payload, "reset", decode_bool, path),
         entries=required(payload, "entries", array(decode_json_object), path),
         messages=required(payload, "messages", array(parse_agent_message), path),
+        has_more=optional(payload, "hasMore", decode_bool, path),
     )
 
 
@@ -4780,7 +4783,7 @@ class WireClient:
         params: dict[str, object] = {}
         return required(expect_object(self._command("get_subagents", params), "get_subagents"), "subagents", array(parse_subagent_snapshot), "get_subagents")
 
-    def get_subagent_messages(self, *, subagent_id: str | None = None, session_file: str | None = None, from_byte: int | None = None) -> SubagentMessages:
+    def get_subagent_messages(self, *, subagent_id: str | None = None, session_file: str | None = None, from_byte: int | None = None, include_entries: bool | None = None, max_bytes: int | None = None) -> SubagentMessages:
         """Read a subagent transcript by id or registered session file (`subagentId` wins)."""
         params: dict[str, object] = {}
         if subagent_id is not None:
@@ -4789,6 +4792,10 @@ class WireClient:
             params["sessionFile"] = session_file
         if from_byte is not None:
             params["fromByte"] = from_byte
+        if include_entries is not None:
+            params["includeEntries"] = include_entries
+        if max_bytes is not None:
+            params["maxBytes"] = max_bytes
         return parse_subagent_messages(self._command("get_subagent_messages", params), "get_subagent_messages")
 
     def cancel_subagent(self, subagent_id: str) -> bool:

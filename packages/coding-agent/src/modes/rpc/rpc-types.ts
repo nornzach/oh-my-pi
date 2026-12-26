@@ -140,7 +140,7 @@ export type RpcCommand =
 	  }
 
 	// State
-	| { id?: string; type: "get_state" }
+	| { id?: string; type: "get_state"; includeDump?: boolean }
 	| { id?: string; type: "sync_editor_draft"; sessionId: string; text: string }
 	| { id?: string; type: "ensure_local_directory" }
 	| { id?: string; type: "set_fast_mode"; enabled: boolean; ultrafast?: boolean }
@@ -185,6 +185,8 @@ export type RpcCommand =
 			subagentId?: string;
 			sessionFile?: string;
 			fromByte?: number;
+			includeEntries?: boolean;
+			maxBytes?: number;
 	  }
 	| { id?: string; type: "cancel_subagent"; subagentId: string }
 	| { id?: string; type: "steer_subagent"; subagentId: string; message: string }
@@ -368,12 +370,13 @@ export type RpcCommand =
 
 	// Messages
 	| { id?: string; type: "get_messages" }
-	| { id?: string; type: "get_messages_page"; cursor?: string; limit?: number }
+	| { id?: string; type: "get_messages_page"; cursor?: string; limit?: number; tail?: boolean }
 	| {
 			id?: string;
 			type: "get_transcript_page";
 			cursor?: string;
 			limit?: number;
+			tail?: boolean;
 			afterEntryId?: string;
 			expectedSessionId?: string;
 			expectedBodyRevision?: number;
@@ -451,7 +454,7 @@ export type RpcCommand =
 	  }
 
 	// Model roles & presets
-	| { id?: string; type: "get_model_roles" }
+	| { id?: string; type: "get_model_roles"; deduplicatePools?: boolean }
 	| {
 			id?: string;
 			type: "set_model_role";
@@ -1713,6 +1716,8 @@ export interface RpcModelRoleEntry extends RpcModelRoleMetadata {
 	/** Set when `model` names one of `candidates`; absent for aliases, fallback chains and other models. */
 	selected?: RpcModelRoleSelection;
 	source: string;
+	/** Shared key into `RpcModelRolesResult.candidatePools` when `deduplicatePools` was requested. */
+	candidatePool?: string;
 	/** Available models accepted by this role, including keyless/local runners. */
 	candidates: RpcModelRoleCandidate[];
 }
@@ -1740,6 +1745,8 @@ export interface RpcModelPresetsResult {
 
 export interface RpcModelRolesResult {
 	roles: RpcModelRoleEntry[];
+	/** Shared candidate arrays keyed by `RpcModelRoleEntry.candidatePool` when `deduplicatePools` is enabled. */
+	candidatePools?: Record<string, RpcModelRoleCandidate[]>;
 	activeModelPreset?: RpcActiveModelPreset | null;
 	defaultModelPreset?: string | null;
 	modelRoleStorage?: "global" | "project" | "session";
@@ -2367,6 +2374,7 @@ export interface RpcSubagentMessagesResult {
 	reset: boolean;
 	entries: FileEntry[];
 	messages: AgentMessage[];
+	hasMore?: boolean;
 }
 
 // ============================================================================
@@ -4430,7 +4438,18 @@ export interface RpcSubagentEventFrame {
 	payload: SubagentEventPayload;
 }
 
-export type RpcSubagentFrame = RpcSubagentLifecycleFrame | RpcSubagentProgressFrame | RpcSubagentEventFrame;
+export interface RpcDeltaSubagentEventFrame {
+	type: "subagent_event";
+	payload: Omit<SubagentEventPayload, "event"> & {
+		event: Omit<RpcDeltaMessageUpdateFrame, "messageId">;
+	};
+}
+
+export type RpcSubagentFrame =
+	| RpcSubagentLifecycleFrame
+	| RpcSubagentProgressFrame
+	| RpcSubagentEventFrame
+	| RpcDeltaSubagentEventFrame;
 
 /** Message lifecycle event kinds that RPC mode stamps with a `messageId`. */
 export type RpcMessageEventType = "message_start" | "message_update" | "message_end";
