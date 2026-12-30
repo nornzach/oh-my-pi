@@ -910,6 +910,7 @@ function buildExecutorOptions(
 		// (the main session's getAgentId is null).
 		parentSubagentId: session.getAgentId?.() ?? undefined,
 		rootSessionId: spawnRootSessionId(session),
+		ownerKey: session.getOwnerKey?.(),
 		parentSessionKey: session.getAgentSession?.()?.instanceKey,
 		parentPromptCacheKey: session.getPromptCacheKey?.(),
 		parentServiceTier: session.getServiceTierByFamily ? (session.getServiceTierByFamily() ?? null) : undefined,

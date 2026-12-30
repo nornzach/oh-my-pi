@@ -1981,7 +1981,7 @@ export async function runRootCommand(
 		createAuthStorageSettingsSync(settingsInstance, authStorage, modelRegistry);
 		// The tool UIs of rpc-ui and ACP cannot show the PTY overlay: their `custom()` resolves to undefined.
 		if (parsedArgs.noPty || parsedArgs.mode === "rpc-ui" || parsedArgs.mode === "acp") Bun.env.PI_NO_PTY = "1";
-		if (parsedArgs.noTitle || parsedArgs.mode === "rpc" || parsedArgs.mode === "acp") Bun.env.PI_NO_TITLE = "1";
+		if (parsedArgs.noTitle || parsedArgs.mode === "rpc") Bun.env.PI_NO_TITLE = "1";
 
 		logger.time("initializeWithSettings", initializeWithSettings, settingsInstance);
 
@@ -2297,8 +2297,8 @@ export async function runRootCommand(
 				backgroundLifecycle: isInteractive ? "interactive" : mode === "rpc-ui" ? "desktop" : "externalHost",
 				waitShellJobs: parsedArgs.waitAsync === true && !isInteractive && !isProtocolMode,
 				printMode: !isInteractive && !isProtocolMode,
-				// An rpc-ui host shows session titles, as the TUI does, and has no way to name a session itself.
-				autoTitle: isInteractive || mode === "rpc-ui",
+				// An rpc-ui or ACP host shows session titles, as the TUI does, and rpc-ui has no way to name a session itself.
+				autoTitle: isInteractive || mode === "rpc-ui" || mode === "acp",
 				showsTitle: isProtocolMode,
 				deferHintCompression: isInteractive || isRpcMode(mode),
 				settings: settingsInstance,
