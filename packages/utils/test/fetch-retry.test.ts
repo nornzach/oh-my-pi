@@ -243,3 +243,101 @@ it("reports each retry to onRetry without forwarding it to fetch", async () => {
 	]);
 	expect(inits.every(init => init === undefined || !("onRetry" in init))).toBe(true);
 });
+
+it("stops network retries early when shouldRetryError returns false and retries normally otherwise", async () => {
+	const observed: Array<{ message: string; attempt: number }> = [];
+	const retries: FetchRetry[] = [];
+	const inits: Array<RequestInit | undefined> = [];
+	let vetoCalls = 0;
+
+	const err = await rejectionOf(
+		runFetch(
+			async (_input, init) => {
+				inits.push(init);
+				vetoCalls++;
+				throw new Error(`socket reset #${vetoCalls}`);
+			},
+			{
+				maxAttempts: 5,
+				onRetry: retry => retries.push(retry),
+				shouldRetryError: (error, attempt) => {
+					observed.push({ message: error.message, attempt });
+					return attempt < 1;
+				},
+			},
+		),
+	);
+
+	expect(err.message).toBe("socket reset #2");
+	expect(vetoCalls).toBe(2);
+	expect(observed).toEqual([
+		{ message: "socket reset #1", attempt: 0 },
+		{ message: "socket reset #2", attempt: 1 },
+	]);
+	expect(retries).toEqual([{ attempt: 1, maxAttempts: 5, reason: "socket reset #1", delayMs: 1 }]);
+	expect(inits.every(init => init === undefined || !("shouldRetryError" in init))).toBe(true);
+
+	let allowCalls = 0;
+	const allowed = await runFetch(
+		async () => {
+			allowCalls++;
+			if (allowCalls < 3) throw new Error("transient drop");
+			return new Response("recovered");
+		},
+		{
+			maxAttempts: 4,
+			shouldRetryError: () => true,
+		},
+	);
+	expect(await allowed.text()).toBe("recovered");
+	expect(allowCalls).toBe(3);
+
+	let omittedCalls = 0;
+	const omitted = await runFetch(
+		async () => {
+			omittedCalls++;
+			if (omittedCalls < 3) throw new Error("transient drop");
+			return new Response("recovered");
+		},
+		{ maxAttempts: 4 },
+	);
+	expect(await omitted.text()).toBe("recovered");
+	expect(omittedCalls).toBe(3);
+});
+
+it("merges prepareInit overlay headers without clobbering base headers", async () => {
+	const seenHeaders: Array<RequestInit["headers"]> = [];
+	let calls = 0;
+	const result = await runFetch(
+		async (_input, init) => {
+			seenHeaders.push(init?.headers);
+			calls++;
+			if (calls === 1) throw new Error("socket reset");
+			return new Response("ok");
+		},
+		{
+			headers: {
+				"Content-Type": "application/json",
+				Accept: "text/event-stream",
+				Authorization: "Bearer tok",
+				connection: "keep-alive",
+			},
+			prepareInit: attempt => (attempt > 0 ? { headers: { Connection: "close" } } : {}),
+		},
+	);
+	expect(await result.text()).toBe("ok");
+	expect(seenHeaders).toEqual([
+		{
+			"Content-Type": "application/json",
+			Accept: "text/event-stream",
+			Authorization: "Bearer tok",
+			connection: "keep-alive",
+		},
+		{
+			"Content-Type": "application/json",
+			Accept: "text/event-stream",
+			Authorization: "Bearer tok",
+			Connection: "close",
+		},
+	]);
+});

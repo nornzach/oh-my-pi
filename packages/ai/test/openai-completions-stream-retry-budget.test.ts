@@ -8,7 +8,7 @@ import type { FetchImpl, Model } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { Effort } from "@oh-my-pi/pi-catalog/effort";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
-import { sseResponse, userContext } from "./helpers/tai8";
+import { deltaStream, sseResponse, userContext } from "./helpers/tai8";
 
 afterEach(() => {
 	vi.restoreAllMocks();
@@ -121,5 +121,113 @@ describe("issue #19729 - stream replay vs transport retries", () => {
 		}).result();
 		expect(azureResult.stopReason).toBe("error");
 		expect(azurePosts).toBe(6);
+	});
+
+	it("retries with Connection: close on a fresh socket after an initial ECONNRESET and preserves caller headers", async () => {
+		vi.spyOn(scheduler, "wait").mockResolvedValue(undefined);
+		const seenHeaders: Headers[] = [];
+		const fetchImpl = Object.assign(
+			async (_input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+				seenHeaders.push(new Headers(init?.headers));
+				if (seenHeaders.length === 1) {
+					throw new AIError.ConnectionLostBeforeResponseError(
+						Object.assign(new Error("Connection reset by peer"), { code: "ECONNRESET" }),
+						{ bodyBytes: 600 * 1024, bodySent: undefined, elapsedMs: 900 },
+					);
+				}
+				return deltaStream([{ role: "assistant", content: "recovered on fresh socket" }]);
+			},
+			{ preconnect: globalThis.fetch.preconnect },
+		) as FetchImpl;
+		const model: Model<"openai-completions"> = {
+			...getBundledModel("deepseek", "deepseek-v4-flash"),
+			baseUrl: "https://api.deepseek.test/v1",
+		};
+		const result = await streamOpenAICompletions(model, userContext("x".repeat(600 * 1024)), {
+			apiKey: "dummy-secret",
+			fetch: fetchImpl,
+			providerRetryWait: async () => {},
+		}).result();
+
+		expect(result.stopReason).toBe("stop");
+		expect(result.content).toContainEqual(
+			expect.objectContaining({ type: "text", text: "recovered on fresh socket" }),
+		);
+		expect(seenHeaders).toHaveLength(2);
+		expect(seenHeaders[0].get("connection")).toBeNull();
+		expect(seenHeaders[1].get("connection")).toBe("close");
+		for (const headers of seenHeaders) {
+			expect(headers.get("content-type")).toBe("application/json");
+			expect(headers.get("accept")).toBe("text/event-stream");
+			expect(headers.get("authorization")).toBe("Bearer dummy-secret");
+		}
+	});
+
+	it("caps persistent large-body (>= 400KB) ConnectionLostBeforeResponseError at 2 attempts with Connection: close on retry", async () => {
+		vi.spyOn(scheduler, "wait").mockResolvedValue(undefined);
+		const seenHeaders: Headers[] = [];
+		const largePayload = "a".repeat(600 * 1024);
+		const fetchImpl = Object.assign(
+			async (_input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+				seenHeaders.push(new Headers(init?.headers));
+				throw new AIError.ConnectionLostBeforeResponseError(
+					Object.assign(new Error("Connection reset by peer"), { code: "ECONNRESET" }),
+					{ bodyBytes: 600 * 1024, bodySent: undefined, elapsedMs: 1_200 },
+				);
+			},
+			{ preconnect: globalThis.fetch.preconnect },
+		) as FetchImpl;
+		const model: Model<"openai-completions"> = {
+			...getBundledModel("deepseek", "deepseek-v4-flash"),
+			baseUrl: "https://api.deepseek.test/v1",
+		};
+		const result = await streamOpenAICompletions(model, userContext(largePayload), {
+			apiKey: "dummy-secret",
+			fetch: fetchImpl,
+			providerRetryWait: async () => {},
+		}).result();
+
+		expect(result.stopReason).toBe("error");
+		// Attempt 0 (normal pooled socket) + Attempt 1 (fresh socket with Connection: close) = 2 total.
+		expect(seenHeaders).toHaveLength(2);
+		expect(seenHeaders[0].get("connection")).toBeNull();
+		expect(seenHeaders[1].get("connection")).toBe("close");
+		expect(seenHeaders[1].get("content-type")).toBe("application/json");
+		expect(seenHeaders[1].get("accept")).toBe("text/event-stream");
+		expect(seenHeaders[1].get("authorization")).toBe("Bearer dummy-secret");
+	});
+
+	it("keeps all 6 attempts (with Connection: close on retries) for small-body (< 400KB) ConnectionLostBeforeResponseError", async () => {
+		vi.spyOn(scheduler, "wait").mockResolvedValue(undefined);
+		const seenHeaders: Headers[] = [];
+		const fetchImpl = Object.assign(
+			async (_input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+				seenHeaders.push(new Headers(init?.headers));
+				throw new AIError.ConnectionLostBeforeResponseError(
+					Object.assign(new Error("Connection reset by peer"), { code: "ECONNRESET" }),
+					{ bodyBytes: 2_048, bodySent: undefined, elapsedMs: 1_200 },
+				);
+			},
+			{ preconnect: globalThis.fetch.preconnect },
+		) as FetchImpl;
+		const model: Model<"openai-completions"> = {
+			...getBundledModel("deepseek", "deepseek-v4-flash"),
+			baseUrl: "https://api.deepseek.test/v1",
+		};
+		const result = await streamOpenAICompletions(model, userContext("small prompt"), {
+			apiKey: "dummy-secret",
+			fetch: fetchImpl,
+			providerRetryWait: async () => {},
+		}).result();
+
+		expect(result.stopReason).toBe("error");
+		expect(seenHeaders).toHaveLength(6);
+		expect(seenHeaders[0].get("connection")).toBeNull();
+		for (const headers of seenHeaders.slice(1)) {
+			expect(headers.get("connection")).toBe("close");
+			expect(headers.get("content-type")).toBe("application/json");
+			expect(headers.get("accept")).toBe("text/event-stream");
+			expect(headers.get("authorization")).toBe("Bearer dummy-secret");
+		}
 	});
 });

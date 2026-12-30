@@ -171,8 +171,10 @@ const GENERIC_ABORT_MAX_RETRIES = 2;
  * or gateway fails over promptly instead of repeating 10+ multi-minute cycles.
  */
 const CONNECTION_LOST_BEFORE_RESPONSE_MAX_RETRIES = 2;
+const LARGE_BODY_CONNECTION_LOST_MAX_RETRIES = 1;
 const CONNECTION_LOST_BEFORE_RESPONSE_ERROR_RE =
 	/\bconnection lost after\b[\s\S]*\b(?:no response received|before any response)\b/i;
+const LARGE_BODY_REQUEST_RE = /\b(?:\d+(?:\.\d+)?\s*mb|\d{3,}(?:\.\d+)?\s*kb)\s+request body\b/i;
 const SIBLING_UNBLOCK_BUFFER_MS = 1_000;
 /** Bounds best-effort usage-limit bookkeeping so a stalled report or sibling probe cannot hold the terminal agent_end event. */
 const USAGE_LIMIT_BOOKKEEPING_TIMEOUT_MS = 3_000;
@@ -3653,11 +3655,14 @@ export class TurnRecovery {
 		// Discarded whole and resent, so its unrun calls are never preserved below.
 		const schemaEnforcementFailure = isSchemaEnforcementFailure(message);
 		const connectionLostBeforeResponse = CONNECTION_LOST_BEFORE_RESPONSE_ERROR_RE.test(errorMessage);
+		const connectionLostMaxRetries = LARGE_BODY_REQUEST_RE.test(errorMessage)
+			? LARGE_BODY_CONNECTION_LOST_MAX_RETRIES
+			: CONNECTION_LOST_BEFORE_RESPONSE_MAX_RETRIES;
 		const maxRetries =
 			stencilFailure || this.#isBoundedThinkingStreamClose(message)
 				? Math.min(retrySettings.maxRetries, 1)
 				: connectionLostBeforeResponse
-					? Math.min(retrySettings.maxRetries, CONNECTION_LOST_BEFORE_RESPONSE_MAX_RETRIES)
+					? Math.min(retrySettings.maxRetries, connectionLostMaxRetries)
 					: schemaEnforcementFailure
 						? Math.min(retrySettings.maxRetries, SCHEMA_ENFORCEMENT_MAX_RETRIES)
 						: retrySettings.maxRetries;

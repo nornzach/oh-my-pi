@@ -18,6 +18,7 @@ import {
 	type FetchRetry,
 	fetchWithRetry,
 	isRecord,
+	isUnexpectedSocketCloseMessage,
 	readSseJsonOrText,
 	type SseEventObserver,
 } from "@oh-my-pi/pi-utils";
@@ -38,6 +39,15 @@ import { getShouldRetryFromHeaders, getZeroRateLimitHeader } from "./retry-after
  * transient 408/429/5xx retries can never extend the caller's deadline.
  */
 const DEFAULT_MAX_ATTEMPTS = 6;
+
+/**
+ * Large POSTs whose TCP connection resets before response headers arrive often
+ * hit a proxy/gateway body-size or upload limit rather than a single stale
+ * keep-alive socket: allow one fresh-socket (`Connection: close`) retry, then
+ * surface the error promptly to session recovery instead of burning all 6 POSTs.
+ */
+const LARGE_BODY_RESET_THRESHOLD_BYTES = 400 * 1024;
+const LARGE_BODY_RESET_MAX_ATTEMPTS = 2;
 
 /** Bound the `Error.message` allocation for proxy HTML error pages and the like. */
 const MAX_DETAIL_CHARS = 4096;
@@ -113,12 +123,15 @@ export interface OpenAIStreamHandle<TEvent> {
  * watchdog timers and abort-reason bookkeeping.
  */
 export async function postOpenAIStream<TEvent>(init: OpenAIStreamRequestInit): Promise<OpenAIStreamHandle<TEvent>> {
+	const bodyJson = JSON.stringify(init.body);
+	const bodyBytes = Buffer.byteLength(bodyJson);
+	let forceCloseConnection = false;
 	let response: Response;
 	try {
 		response = await fetchWithRetry(init.url, {
 			method: "POST",
 			headers: { "Content-Type": "application/json", Accept: "text/event-stream", ...init.headers },
-			body: JSON.stringify(init.body),
+			body: bodyJson,
 			signal: init.signal,
 			fetch: init.fetch,
 			maxAttempts: init.maxAttempts ?? DEFAULT_MAX_ATTEMPTS,
@@ -127,6 +140,19 @@ export async function postOpenAIStream<TEvent>(init: OpenAIStreamRequestInit): P
 					? init.maxRetryDelayMs
 					: Number.POSITIVE_INFINITY,
 			onRetry: init.onRetry,
+			prepareInit: attempt => (attempt > 0 && forceCloseConnection ? { headers: { Connection: "close" } } : {}),
+			shouldRetryError: (error, attempt) => {
+				const isSocketReset =
+					error instanceof AIError.ConnectionLostBeforeResponseError ||
+					isUnexpectedSocketCloseMessage(error.message);
+				if (isSocketReset) {
+					forceCloseConnection = true;
+					if (bodyBytes >= LARGE_BODY_RESET_THRESHOLD_BYTES && attempt + 1 >= LARGE_BODY_RESET_MAX_ATTEMPTS) {
+						return false;
+					}
+				}
+				return true;
+			},
 			// A server/gateway `x-should-retry: false` verdict is terminal, as it was
 			// under the removed SDK client. A proxy concurrency-admission 429
 			// (`rate_limit_type: max_parallel_requests`) surfaces immediately instead of

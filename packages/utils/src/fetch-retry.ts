@@ -390,6 +390,13 @@ export interface FetchWithRetryOptions extends RequestInit {
 	 */
 	shouldRetryResponse?: (response: Response, bodyText: string, attempt: number) => boolean | Promise<boolean>;
 	/**
+	 * Optional retry gate for network/transport rejections thrown by `fetch`.
+	 * Called with the wrapped `Error` and the 0-based failed attempt index
+	 * (matching {@link prepareInit}). Returning `false` stops retrying and
+	 * rethrows immediately.
+	 */
+	shouldRetryError?: (error: Error, attempt: number) => boolean;
+	/**
 	 * Bun extension forwarded verbatim to the underlying `fetch` call. `false`
 	 * disables Bun's native ~300s pre-response timeout (callers that own a
 	 * configurable first-event/idle watchdog or an external `AbortSignal`
@@ -426,6 +433,7 @@ export async function fetchWithRetry(
 		defaultDelayMs,
 		prepareInit,
 		shouldRetryResponse,
+		shouldRetryError,
 		fetch: fetchImpl = fetch,
 		timeout = false,
 		onRetry,
@@ -455,7 +463,7 @@ export async function fetchWithRetry(
 		} catch (error) {
 			if (signal?.aborted) throw new Error("Request was aborted");
 			const wrapped = wrapNetworkError(error);
-			if (attempt + 1 >= maxAttempts) throw wrapped;
+			if (attempt + 1 >= maxAttempts || (shouldRetryError && !shouldRetryError(wrapped, attempt))) throw wrapped;
 			const delayMs = resolveDefaultDelay(defaultDelayMs, attempt, maxDelayMs);
 			onRetry?.({ attempt: attempt + 1, maxAttempts, reason: wrapped.message, delayMs });
 			await waitForRetry(delayMs, signal);
@@ -485,15 +493,36 @@ export async function fetchWithRetry(
 	}
 }
 
+function isHeaderRecord(headers: RequestInit["headers"]): headers is Record<string, string> {
+	return headers !== undefined && !(headers instanceof Headers) && !Array.isArray(headers);
+}
+
 function mergeInit(base: RequestInit, overlay: RequestInit, timeout: number | false): RequestInit {
 	const merged = { ...base, ...overlay, timeout } as unknown as RequestInit;
-	if (base.headers || overlay.headers) {
-		const baseHeaders = new Headers(base.headers ?? undefined);
-		const overlayHeaders = new Headers(overlay.headers ?? undefined);
-		overlayHeaders.forEach((value, key) => {
-			baseHeaders.set(key, value);
-		});
-		merged.headers = baseHeaders;
+	if (base.headers && overlay.headers) {
+		if (isHeaderRecord(base.headers) && isHeaderRecord(overlay.headers)) {
+			// Preserve plain-object headers so custom fetch wrappers that index `init.headers`
+			// by name keep working, while overriding matching keys case-insensitively.
+			const combined: Record<string, string> = { ...base.headers };
+			const existingByLower = new Map<string, string>();
+			for (const key of Object.keys(combined)) existingByLower.set(key.toLowerCase(), key);
+			for (const [key, value] of Object.entries(overlay.headers)) {
+				const prior = existingByLower.get(key.toLowerCase());
+				if (prior !== undefined && prior !== key) delete combined[prior];
+				combined[key] = value;
+				existingByLower.set(key.toLowerCase(), key);
+			}
+			merged.headers = combined;
+		} else {
+			const baseHeaders = new Headers(base.headers);
+			const overlayHeaders = new Headers(overlay.headers);
+			overlayHeaders.forEach((value, key) => {
+				baseHeaders.set(key, value);
+			});
+			merged.headers = baseHeaders;
+		}
+	} else if (base.headers && overlay.headers === undefined) {
+		merged.headers = base.headers;
 	}
 	return merged;
 }

@@ -637,15 +637,40 @@ describe("AgentSession retry recovery", () => {
 		});
 	});
 
-	it("caps same-model retries for pre-response ConnectionLostBeforeResponseError at 2 even when maxRetries is 10", async () => {
-		const PRE_RESPONSE_RESET = "connection lost after 1.2s, 3.4MB request body, no response received (ECONNRESET)";
+	it("caps same-model retries for large-body pre-response ConnectionLostBeforeResponseError at 1 even when maxRetries is 10", async () => {
+		const LARGE_BODY_PRE_RESPONSE_RESET =
+			"connection lost after 1.2s, 0.6MB request body, no response received (ECONNRESET)";
 		const { sessionManager, mock, retryEndEvents, prompt } = start({
 			mock: {
-				responses: Array.from({ length: 12 }, () => ({ throw: PRE_RESPONSE_RESET })),
+				responses: Array.from({ length: 12 }, () => ({ throw: LARGE_BODY_PRE_RESPONSE_RESET })),
 			},
 			retry: { "retry.maxRetries": 10 },
 		});
-		await prompt("Drop connection before headers");
+		await prompt("Drop large-body connection before headers");
+
+		// 1 initial attempt + 1 same-model retry = 2 total attempts (never 3 or 11).
+		expect(mock.calls).toHaveLength(2);
+		expect(retryEndEvents).toEqual([
+			expect.objectContaining({
+				success: false,
+				attempt: 1,
+				finalError: LARGE_BODY_PRE_RESPONSE_RESET,
+			}),
+		]);
+		expect(errorEntries(sessionManager).at(-1)?.message.errorMessage).toBe(
+			`Retry budget exhausted after 1 retry: ${LARGE_BODY_PRE_RESPONSE_RESET}`,
+		);
+	});
+
+	it("caps same-model retries for small-body pre-response ConnectionLostBeforeResponseError at 2 even when maxRetries is 10", async () => {
+		const SMALL_BODY_PRE_RESPONSE_RESET = "connection lost after 1.2s, no response received (ECONNRESET)";
+		const { sessionManager, mock, retryEndEvents, prompt } = start({
+			mock: {
+				responses: Array.from({ length: 12 }, () => ({ throw: SMALL_BODY_PRE_RESPONSE_RESET })),
+			},
+			retry: { "retry.maxRetries": 10 },
+		});
+		await prompt("Drop small-body connection before headers");
 
 		// 1 initial attempt + 2 same-model retries = 3 total attempts (never 11).
 		expect(mock.calls).toHaveLength(3);
@@ -653,11 +678,11 @@ describe("AgentSession retry recovery", () => {
 			expect.objectContaining({
 				success: false,
 				attempt: 2,
-				finalError: PRE_RESPONSE_RESET,
+				finalError: SMALL_BODY_PRE_RESPONSE_RESET,
 			}),
 		]);
 		expect(errorEntries(sessionManager).at(-1)?.message.errorMessage).toBe(
-			`Retry budget exhausted after 2 retries: ${PRE_RESPONSE_RESET}`,
+			`Retry budget exhausted after 2 retries: ${SMALL_BODY_PRE_RESPONSE_RESET}`,
 		);
 	});
 
