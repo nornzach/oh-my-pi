@@ -162,7 +162,7 @@ import {
 } from "./inference-headers";
 import { applyStencilSpeedHeader, recordStencilServedTier } from "./stencil-speed";
 import { isMalformedToolCallName, isValidToolCallId, transformMessages } from "./transform-messages";
-import { isUnresolvedBlobRef, UNRESOLVED_BLOB_IMAGE_PLACEHOLDER } from "../utils/blob-ref";
+import { normalizeImagePayload, sanitizeMultimodalControlTokens } from "../utils/multimodal-tokens";
 import {
 	joinTextWithImagePlaceholder,
 	NON_AUDIO_PLACEHOLDER,
@@ -2113,21 +2113,14 @@ function convertResponsesInputImage(image: ImageContent, supportsImageDetailOrig
 	if (image.providerFile?.provider === "openai" && image.providerFile.id) {
 		return { type: "input_image", detail, file_id: image.providerFile.id };
 	}
-	// A valid `url` wins, matching the other wire paths: stale blob `data`
-	// must not displace an image the provider can fetch.
-	if (image.url) {
-		return { type: "input_image", detail, image_url: image.url };
-	}
-	// An unresolved `blob:sha256:` reference (bare or data-URL-wrapped) must
-	// never become a data URL: providers reject it with HTTP 400 and the ref
-	// persists in history, failing every later turn. Degrade to a placeholder.
-	if (isUnresolvedBlobRef(image.data)) {
-		return { type: "input_text", text: UNRESOLVED_BLOB_IMAGE_PLACEHOLDER };
+	const normalized = normalizeImagePayload(image);
+	if (normalized.kind === "placeholder") {
+		return { type: "input_text", text: normalized.text };
 	}
 	return {
 		type: "input_image",
 		detail,
-		image_url: `data:${image.mimeType};base64,${image.data}`,
+		image_url: normalized.kind === "url" ? normalized.url : `data:${normalized.mimeType};base64,${normalized.data}`,
 	};
 }
 
@@ -2161,7 +2154,7 @@ export function convertResponsesInputContent(
 ): ResponseInputContent[] | undefined {
 	if (typeof content === "string") {
 		if (content.trim().length === 0) return undefined;
-		const text = content.toWellFormed();
+		const text = sanitizeMultimodalControlTokens(content.toWellFormed());
 		return [
 			{
 				type: "input_text",
@@ -2176,7 +2169,7 @@ export function convertResponsesInputContent(
 	let omittedImages = false;
 	for (const item of content) {
 		if (item.type === "text") {
-			const raw = item.text.toWellFormed();
+			const raw = sanitizeMultimodalControlTokens(item.text.toWellFormed());
 			const text = escapeControlTokens ? escapeHarmonyControlTokens(raw) : raw;
 			if (text.trim().length === 0) continue;
 			normalizedContent.push({
@@ -2594,9 +2587,128 @@ export function replaysNativeResponsesHistory(
 	return replay !== undefined && replaysNativeResponsesTurn(replay, options.nativeHistoryReplay ?? true);
 }
 
+/**
+ * Neutralizes literal VLM control tokens in non-signed plain text, tool
+ * outputs, and tool-call arguments of replayed Responses items while leaving
+ * signed/encrypted reasoning, compaction, and media items untouched.
+ */
+function sanitizeReplayedMultimodalControlTokens(items: ResponseInput): ResponseInput {
+	let changed = false;
+	const sanitized = items.map(item => {
+		if (item.type === "function_call_output") {
+			if (typeof item.output === "string") {
+				const next = sanitizeMultimodalControlTokens(item.output);
+				if (next === item.output) return item;
+				changed = true;
+				return { ...item, output: next };
+			}
+			let partsChanged = false;
+			const nextParts = item.output.map(part => {
+				if (part.type !== "input_text") return part;
+				const next = sanitizeMultimodalControlTokens(part.text);
+				if (next === part.text) return part;
+				partsChanged = true;
+				return { ...part, text: next };
+			});
+			if (!partsChanged) return item;
+			changed = true;
+			return { ...item, output: nextParts };
+		}
+		if (item.type === "custom_tool_call_output") {
+			if (typeof item.output === "string") {
+				const next = sanitizeMultimodalControlTokens(item.output);
+				if (next === item.output) return item;
+				changed = true;
+				return { ...item, output: next };
+			}
+			let partsChanged = false;
+			const nextParts = item.output.map(part => {
+				if (part.type !== "input_text") return part;
+				const next = sanitizeMultimodalControlTokens(part.text);
+				if (next === part.text) return part;
+				partsChanged = true;
+				return { ...part, text: next };
+			});
+			if (!partsChanged) return item;
+			changed = true;
+			return { ...item, output: nextParts };
+		}
+		if (item.type === "function_call") {
+			if (typeof item.arguments !== "string") return item;
+			const next = sanitizeMultimodalControlTokens(item.arguments);
+			if (next === item.arguments) return item;
+			changed = true;
+			return { ...item, arguments: next };
+		}
+		if (item.type === "custom_tool_call") {
+			if (typeof item.input !== "string") return item;
+			const next = sanitizeMultimodalControlTokens(item.input);
+			if (next === item.input) return item;
+			changed = true;
+			return { ...item, input: next };
+		}
+		const isTypedMessage = item.type === "message" || item.type === undefined;
+		if (!isTypedMessage || !("role" in item) || !("content" in item)) return item;
+		if (item.role === "assistant") {
+			if ("status" in item && Array.isArray(item.content)) {
+				let partsChanged = false;
+				const nextParts = item.content.map(part => {
+					if (part.type === "output_text") {
+						const next = sanitizeMultimodalControlTokens(part.text);
+						if (next === part.text) return part;
+						partsChanged = true;
+						return { ...part, text: next };
+					}
+					if (part.type === "refusal") {
+						const next = sanitizeMultimodalControlTokens(part.refusal);
+						if (next === part.refusal) return part;
+						partsChanged = true;
+						return { ...part, refusal: next };
+					}
+					return part;
+				});
+				if (!partsChanged) return item;
+				changed = true;
+				return { ...item, content: nextParts };
+			}
+			if (typeof item.content === "string") {
+				const next = sanitizeMultimodalControlTokens(item.content);
+				if (next === item.content) return item;
+				changed = true;
+				return { ...item, content: next };
+			}
+			return item;
+		}
+		const content = item.content;
+		if (typeof content === "string") {
+			const next = sanitizeMultimodalControlTokens(content);
+			if (next === content) return item;
+			changed = true;
+			return { ...item, content: next };
+		}
+		if (Array.isArray(content)) {
+			let partsChanged = false;
+			const nextParts = content.map(part => {
+				if (part.type !== "input_text") return part;
+				const next = sanitizeMultimodalControlTokens(part.text);
+				if (next === part.text) return part;
+				partsChanged = true;
+				return { ...part, text: next };
+			});
+			if (!partsChanged) return item;
+			changed = true;
+			return { ...item, content: nextParts };
+		}
+		return item;
+	});
+	return changed ? sanitized : items;
+}
+
 export function buildResponsesInput<TApi extends Api>(options: BuildResponsesInputOptions<TApi>): ResponseInput {
 	const messages: ResponseInput = [];
-	const systemPrompts = options.systemRole ? normalizeSystemPrompts(options.context.systemPrompt) : [];
+	const systemPrompts = options.systemRole
+		? normalizeSystemPrompts(options.context.systemPrompt).map(sanitizeMultimodalControlTokens)
+		: [];
 	for (const systemPrompt of systemPrompts) {
 		messages.push({ role: options.systemRole as "system" | "developer", content: systemPrompt });
 	}
@@ -2726,7 +2838,10 @@ export function buildResponsesInput<TApi extends Api>(options: BuildResponsesInp
 					options.model.supportsComputerUse === true,
 					supportsVideoRead,
 				);
-				pushNativeReplayItems(escapeControlTokens ? escapeReplayedControlTokens(replayItems) : replayItems);
+				const multimodalSafeItems = sanitizeReplayedMultimodalControlTokens(replayItems);
+				pushNativeReplayItems(
+					escapeControlTokens ? escapeReplayedControlTokens(multimodalSafeItems) : multimodalSafeItems,
+				);
 				msgIndex++;
 				continue;
 			}
@@ -2741,7 +2856,7 @@ export function buildResponsesInput<TApi extends Api>(options: BuildResponsesInp
 			if (!content) continue;
 			const developerText =
 				options.developerStringContent && msg.role === "developer" && typeof msg.content === "string"
-					? msg.content.toWellFormed()
+					? sanitizeMultimodalControlTokens(msg.content.toWellFormed())
 					: undefined;
 			messages.push({
 				role: "user",
@@ -2823,11 +2938,13 @@ export function buildResponsesInput<TApi extends Api>(options: BuildResponsesInp
 						options.requiresReasoningReplayForToolCalls ?? false,
 					);
 					// Model-owned replay items can carry reserved control-token
-					// spellings as data (the model writing *about* Harmony); escape the
-					// transport copy just like client turns.
+					// spellings as data (the model writing *about* Harmony or VLMs);
+					// neutralize the transport copy just like client turns while
+					// keeping signed/encrypted reasoning items verbatim.
+					const multimodalSafeHistoryItems = sanitizeReplayedMultimodalControlTokens(sanitizedHistoryItems);
 					const wireItems = escapeControlTokens
-						? escapeReplayedControlTokens(sanitizedHistoryItems)
-						: sanitizedHistoryItems;
+						? escapeReplayedControlTokens(multimodalSafeHistoryItems)
+						: multimodalSafeHistoryItems;
 					if (providerPayload?.dt) {
 						pushNativeReplayItems(wireItems);
 					} else {
@@ -3072,7 +3189,9 @@ export function convertResponsesAssistantMessage<TApi extends Api>(
 			// item (its id belonged to that host). Its plaintext item references no
 			// server state, so it replays on a cold session too.
 			if (isCarriedReasoning(block)) {
-				outputItems.push(createSyntheticResponsesReasoningItem(block.thinking));
+				outputItems.push(
+					createSyntheticResponsesReasoningItem(sanitizeMultimodalControlTokens(block.thinking.toWellFormed())),
+				);
 				continue;
 			}
 			if (!includeThinkingSignatures) {
@@ -3112,7 +3231,13 @@ export function convertResponsesAssistantMessage<TApi extends Api>(
 			const messageItem: ResponsesReplayAssistantMessage = {
 				type: "message",
 				role: "assistant",
-				content: [{ type: "output_text", text: block.text.toWellFormed(), annotations: [] }],
+				content: [
+					{
+						type: "output_text",
+						text: sanitizeMultimodalControlTokens(block.text.toWellFormed()),
+						annotations: [],
+					},
+				],
 				status: "completed",
 				...(msgId ? { id: msgId } : {}),
 				...(parsedSignature?.phase ? { phase: parsedSignature.phase } : {}),
@@ -3225,7 +3350,7 @@ export function convertResponsesAssistantMessage<TApi extends Api>(
 				call_id: normalized.callId,
 				name: block.customWireName,
 				...(block.namespace ? { namespace: block.namespace } : {}),
-				input: rawInput,
+				input: sanitizeMultimodalControlTokens(rawInput),
 			} as ResponseInput[number]);
 			continue;
 		}
@@ -3239,7 +3364,7 @@ export function convertResponsesAssistantMessage<TApi extends Api>(
 			call_id: normalized.callId,
 			name: encodeResponsesToolName(functionName, toolNaming),
 			...(block.namespace ? { namespace: block.namespace } : {}),
-			arguments: stringifyJson(block.arguments) ?? "null",
+			arguments: sanitizeMultimodalControlTokens(stringifyJson(block.arguments) ?? "null"),
 		});
 	}
 
@@ -3251,7 +3376,9 @@ export function convertResponsesAssistantMessage<TApi extends Api>(
 		// OpenRouter) reject a fabricated `rs_…` with "Referenced reasoning item
 		// … was not found or has expired", and the targets that need the item
 		// (DeepSeek, Kimi, Meta) all accept it without an id.
-		const carriedReasoningText = carriedReasoningTexts.join("\n");
+		const carriedReasoningText = carriedReasoningTexts
+			.map(text => sanitizeMultimodalControlTokens(text.toWellFormed()))
+			.join("\n");
 		const reasoningText =
 			carriedReasoningText.length > 0 ? carriedReasoningText : SYNTHETIC_REASONING_REPLAY_PLACEHOLDER;
 		outputItems.unshift(createSyntheticResponsesReasoningItem(reasoningText, synthesizedReasoningItemId));
@@ -3349,15 +3476,16 @@ export function encodeResponsesToolResultOutput<TApi extends Api>(
 		.join("\n");
 	const hasImages = effectiveBlocks.some((block): block is ImageContent => block.type === "image");
 	const omittedImages = hasImages && !supportsImages;
-	const rawOutput = (
-		omittedImages
+	const rawOutput = sanitizeMultimodalControlTokens(
+		(omittedImages
 			? joinTextWithImagePlaceholder(textResult, true)
 			: textResult.length > 0
 				? textResult
 				: hasImages
 					? "(see attached image)"
 					: ""
-	).toWellFormed();
+		).toWellFormed(),
+	);
 	// Harmony-server models reject reserved control-token spellings even as tool
 	// data; escape the transport copy so a grep/read result cannot poison the
 	// session (#6913). Covers every downstream branch that consumes `output`.
@@ -3370,7 +3498,7 @@ export function encodeResponsesToolResultOutput<TApi extends Api>(
 							| ResponseInputText
 							| ResponseInputImage;
 					}
-					const rawText = block.text.toWellFormed();
+					const rawText = sanitizeMultimodalControlTokens(block.text.toWellFormed());
 					const text = escapeControlTokens ? escapeHarmonyControlTokens(rawText) : rawText;
 					return {
 						type: "input_text",

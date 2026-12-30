@@ -26,6 +26,7 @@ import {
 	getOpenAIStreamFirstEventTimeoutMs,
 	getOpenAIStreamIdleTimeoutMs,
 } from "../utils/idle-iterator";
+import { normalizeImagePayload, sanitizeMultimodalControlTokens } from "../utils/multimodal-tokens";
 import { sanitizeSchemaForOllama, toolWireSchema } from "../utils/schema";
 import type { InbandScanEvent } from "../dialect/types";
 import { notifyProviderRetry } from "../utils/retry-wait";
@@ -176,6 +177,39 @@ function selectToolsForToolChoice(tools: Tool[] | undefined, toolChoice: ToolCho
 	return [];
 }
 
+function sanitizeToolArgumentsObject(args: Record<string, unknown>): Record<string, unknown> {
+	let changed = false;
+	const sanitizeValue = (value: unknown): unknown => {
+		if (typeof value === "string") {
+			const sanitized = sanitizeMultimodalControlTokens(value.toWellFormed());
+			if (sanitized !== value) changed = true;
+			return sanitized;
+		}
+		if (Array.isArray(value)) {
+			let arrChanged = false;
+			const next = value.map(item => {
+				const s = sanitizeValue(item);
+				if (s !== item) arrChanged = true;
+				return s;
+			});
+			return arrChanged ? next : value;
+		}
+		if (value !== null && typeof value === "object") {
+			let objChanged = false;
+			const out: Record<string, unknown> = {};
+			for (const [k, v] of Object.entries(value)) {
+				const s = sanitizeValue(v);
+				if (s !== v) objChanged = true;
+				out[k] = s;
+			}
+			return objChanged ? out : value;
+		}
+		return value;
+	};
+	const result = sanitizeValue(args) as Record<string, unknown>;
+	return changed ? result : args;
+}
+
 function toPlainContent(
 	content: string | ReadonlyArray<UserContentBlock>,
 	supportsImages: boolean,
@@ -184,13 +218,35 @@ function toPlainContent(
 	images?: string[];
 } {
 	if (typeof content === "string") {
-		return { content };
+		return { content: sanitizeMultimodalControlTokens(content.toWellFormed()) };
 	}
 	const { textBlocks, imageBlocks, omittedImages } = partitionVisionContent(content, supportsImages);
-	const text = textBlocks.map(block => block.text).join("\n");
+	const text = textBlocks.map(block => sanitizeMultimodalControlTokens(block.text.toWellFormed())).join("\n");
+	const images: string[] = [];
+	const placeholders: string[] = [];
+	for (const block of imageBlocks) {
+		const normalized = normalizeImagePayload(block);
+		if (normalized.kind === "base64") {
+			images.push(normalized.data);
+		} else if (normalized.kind === "url") {
+			// Ollama /api/chat `images` takes raw base64 payloads, not remote URLs.
+			const fallback = normalizeImagePayload({
+				data: normalized.url.slice(0, 5).toLowerCase() === "data:" ? normalized.url : block.data,
+				mimeType: block.mimeType,
+			});
+			if (fallback.kind === "base64") {
+				images.push(fallback.data);
+			} else if (fallback.kind === "placeholder") {
+				placeholders.push(fallback.text);
+			}
+		} else {
+			placeholders.push(normalized.text);
+		}
+	}
+	const combinedText = [text, ...placeholders].filter(part => part.length > 0).join("\n");
 	return {
-		content: joinTextWithImagePlaceholder(text, omittedImages),
-		...(imageBlocks.length > 0 ? { images: imageBlocks.map(block => block.data) } : {}),
+		content: joinTextWithImagePlaceholder(combinedText, omittedImages),
+		...(images.length > 0 ? { images } : {}),
 	};
 }
 
@@ -220,11 +276,11 @@ function convertMessage(
 	const toolCalls: NonNullable<OllamaMessage["tool_calls"]> = [];
 	for (const block of message.content) {
 		if (block.type === "text") {
-			text.push(block.text);
+			text.push(sanitizeMultimodalControlTokens(block.text.toWellFormed()));
 			continue;
 		}
 		if (block.type === "thinking") {
-			thinking.push(block.thinking);
+			thinking.push(sanitizeMultimodalControlTokens(block.thinking.toWellFormed()));
 			continue;
 		}
 		if (block.type === "toolCall") {
@@ -232,7 +288,7 @@ function convertMessage(
 				type: "function",
 				function: {
 					name: block.name,
-					arguments: block.arguments,
+					arguments: sanitizeToolArgumentsObject(block.arguments),
 				},
 			});
 		}
@@ -257,7 +313,7 @@ export function ollamaChatDropsOwnThinking(
 }
 
 function convertMessages(model: Model<"ollama-chat">, context: Context): OllamaMessage[] {
-	const systemPrompts = normalizeSystemPrompts(context.systemPrompt);
+	const systemPrompts = normalizeSystemPrompts(context.systemPrompt).map(sanitizeMultimodalControlTokens);
 	const systemMessages: Message[] = systemPrompts.map(systemPrompt => ({
 		role: "developer",
 		content: systemPrompt,

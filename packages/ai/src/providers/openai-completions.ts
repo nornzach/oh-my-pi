@@ -8,7 +8,8 @@ import { calculateCost } from "@oh-my-pi/pi-catalog/models";
 import type { ResolvedOpenAICompat } from "@oh-my-pi/pi-catalog/types";
 import { clinePassClientHeaders } from "@oh-my-pi/pi-catalog/wire/cline-pass";
 import { $env, isRecord, logger, parseStreamingJsonThrottled } from "@oh-my-pi/pi-utils";
-import { isUnresolvedBlobRef, UNRESOLVED_BLOB_IMAGE_PLACEHOLDER } from "../utils/blob-ref";
+import { normalizeImagePayload, sanitizeMultimodalControlTokens } from "../utils/multimodal-tokens";
+import { decodeDataUri } from "./openai-data-uri";
 import { renderDemotedThinking } from "../dialect/demotion";
 import type { InbandScanEvent } from "../dialect/types";
 import * as AIError from "../error";
@@ -1030,6 +1031,7 @@ const streamOpenAICompletionsOnce = (
 
 		const output: AssistantMessage = createInitialAssistantMessage(model.api, model.provider, model.id);
 		let rawRequestDump: RawHttpRequestDump | undefined;
+		let postAttemptExhaustedTransport = false;
 		const abortTracker = createAbortSourceTracker(options?.signal);
 		const firstEventTimeoutAbortError = new AIError.StreamTimeoutError(
 			OPENAI_COMPLETIONS_FIRST_EVENT_TIMEOUT_MESSAGE,
@@ -1151,6 +1153,7 @@ const streamOpenAICompletionsOnce = (
 					);
 				}
 				try {
+					postAttemptExhaustedTransport = false;
 					const headersWithTimeout = withStainlessTimeout(headers, requestTimeoutMs);
 					const { events, response, requestId } = await postOpenAIStream<ChatCompletionChunk>({
 						url: completionsUrl,
@@ -1179,6 +1182,9 @@ const streamOpenAICompletionsOnce = (
 						onDoneSentinel: () => {
 							sawDoneSentinel = true;
 						},
+					}).catch(error => {
+						postAttemptExhaustedTransport = true;
+						throw error;
 					});
 					responseHeaders = response.headers;
 					// Disarm the first-event watchdog as soon as headers arrive — a slow
@@ -2247,7 +2253,10 @@ const streamOpenAICompletionsOnce = (
 				rawRequestDump,
 				capturedErrorResponse,
 			});
-			if (error instanceof OpenAIHttpError && AIError.isTransientStatus(result.status)) {
+			if (
+				postAttemptExhaustedTransport ||
+				(error instanceof OpenAIHttpError && AIError.isTransientStatus(result.status))
+			) {
 				transportExhaustedMessages.add(output);
 			}
 			// Some providers via OpenRouter include extra details here.
@@ -2864,26 +2873,74 @@ function normalizeCompletionsToolCallId(
 		: id;
 }
 
+const EMPTY_AUDIO_DATA_PLACEHOLDER = "[audio omitted: empty audio data]";
+const EMPTY_VIDEO_DATA_PLACEHOLDER = "[video omitted: empty video data]";
+
 function convertCompletionsAudio(
 	audio: AudioContent,
 	supportsAudio: boolean,
 ): ChatCompletionContentPartInputAudio | ChatCompletionContentPartText {
 	if (!supportsAudio) return { type: "text", text: NON_AUDIO_PLACEHOLDER };
-	switch (audio.mimeType.toLowerCase()) {
+	let raw = audio.data?.trim() ?? "";
+	let mimeType = audio.mimeType?.trim() || "";
+	if (raw.slice(0, 5).toLowerCase() === "data:") {
+		try {
+			const decoded = decodeDataUri(raw);
+			raw = decoded?.data.trim() ?? "";
+			if (!mimeType && decoded?.mimeType) mimeType = decoded.mimeType;
+		} catch {
+			raw = "";
+		}
+	}
+	if (!raw) return { type: "text", text: EMPTY_AUDIO_DATA_PLACEHOLDER };
+	switch (mimeType.toLowerCase()) {
 		case "audio/wav":
 		case "audio/x-wav":
 		case "audio/wave":
-			return { type: "input_audio", input_audio: { data: audio.data, format: "wav" } };
+			return { type: "input_audio", input_audio: { data: raw, format: "wav" } };
 		case "audio/mpeg":
 		case "audio/mp3":
-			return { type: "input_audio", input_audio: { data: audio.data, format: "mp3" } };
+			return { type: "input_audio", input_audio: { data: raw, format: "mp3" } };
 		default:
 			return { type: "text", text: "[audio omitted: Chat Completions requires WAV or MP3]" };
 	}
 }
 
-function convertCompletionsVideo(video: InlineVideo): ChatCompletionContentPartVideoUrl {
-	return { type: "video_url", video_url: { url: `data:${video.mimeType};base64,${video.data}` } };
+function convertCompletionsVideo(
+	video: InlineVideo,
+): ChatCompletionContentPartVideoUrl | ChatCompletionContentPartText {
+	let raw = video.data?.trim() ?? "";
+	let mimeType = video.mimeType?.trim() || "video/mp4";
+	if (raw.slice(0, 5).toLowerCase() === "data:") {
+		try {
+			const decoded = decodeDataUri(raw);
+			raw = decoded?.data.trim() ?? "";
+			if (decoded?.mimeType) mimeType = decoded.mimeType;
+		} catch {
+			raw = "";
+		}
+	}
+	if (!raw) return { type: "text", text: EMPTY_VIDEO_DATA_PLACEHOLDER };
+	return { type: "video_url", video_url: { url: `data:${mimeType};base64,${raw}` } };
+}
+
+export { sanitizeMultimodalControlTokens } from "../utils/multimodal-tokens";
+
+function sanitizeUnsignedReasoningDetail(detail: unknown): unknown {
+	// Leave non-record, signed, or encrypted/opaque reasoning details untouched
+	// so upstream signature checks remain valid.
+	if (!isRecord(detail) || detail.signature != null || detail.data != null) return detail;
+	const rawText = typeof detail.text === "string" ? detail.text : undefined;
+	const rawSummary = typeof detail.summary === "string" ? detail.summary : undefined;
+	const sanitizedText = rawText !== undefined ? sanitizeMultimodalControlTokens(rawText.toWellFormed()) : undefined;
+	const sanitizedSummary =
+		rawSummary !== undefined ? sanitizeMultimodalControlTokens(rawSummary.toWellFormed()) : undefined;
+	if (sanitizedText === rawText && sanitizedSummary === rawSummary) return detail;
+	return {
+		...detail,
+		...(sanitizedText !== undefined ? { text: sanitizedText } : {}),
+		...(sanitizedSummary !== undefined ? { summary: sanitizedSummary } : {}),
+	};
 }
 
 export function convertMessages(
@@ -2953,7 +3010,7 @@ export function convertMessages(
 		return generateFallbackToolCallId(seed);
 	};
 
-	const systemPrompts = normalizeSystemPrompts(context.systemPrompt);
+	const systemPrompts = normalizeSystemPrompts(context.systemPrompt).map(sanitizeMultimodalControlTokens);
 	if (systemPrompts.length > 0) {
 		const useDeveloperRole = model.reasoning && compat.supportsDeveloperRole;
 		const role = useDeveloperRole ? "developer" : "system";
@@ -2993,7 +3050,7 @@ export function convertMessages(
 		if (msg.role === "user" || msg.role === "developer") {
 			const role = !devAsUser && msg.role === "developer" ? "developer" : "user";
 			if (typeof msg.content === "string") {
-				const text = msg.content.toWellFormed();
+				const text = sanitizeMultimodalControlTokens(msg.content.toWellFormed());
 				if (text.trim().length === 0) continue;
 				params.push({
 					role: role,
@@ -3004,7 +3061,7 @@ export function convertMessages(
 				let omittedImages = false;
 				for (const item of flattenFallbackMediaBlocks(msg.content, { audio: true, video: supportsVideo })) {
 					if (item.type === "text") {
-						const text = item.text.toWellFormed();
+						const text = sanitizeMultimodalControlTokens(item.text.toWellFormed());
 						if (text.trim().length === 0) continue;
 						content.push({
 							type: "text",
@@ -3015,13 +3072,18 @@ export function convertMessages(
 					} else if (item.type === "video") {
 						content.push(convertCompletionsVideo(item));
 					} else if (supportsImages) {
-						if (isUnresolvedBlobRef(item.data) && !item.url) {
-							content.push({ type: "text", text: UNRESOLVED_BLOB_IMAGE_PLACEHOLDER });
+						const normalized = normalizeImagePayload(item);
+						if (normalized.kind === "placeholder") {
+							content.push({ type: "text", text: normalized.text });
 						} else {
+							const url =
+								normalized.kind === "url"
+									? normalized.url
+									: `data:${normalized.mimeType};base64,${normalized.data}`;
 							content.push({
 								type: "image_url",
 								image_url: {
-									url: item.url ?? `data:${item.mimeType};base64,${item.data}`,
+									url,
 									// Chat Completions has no "original"; omit it (provider default).
 									...(item.detail && item.detail !== "original" ? { detail: item.detail } : {}),
 								},
@@ -3038,10 +3100,28 @@ export function convertMessages(
 					} satisfies ChatCompletionContentPartText);
 				}
 				if (content.length === 0) continue;
-				params.push({
-					role: "user",
-					content,
-				});
+				if (role === "developer") {
+					const textParts: ChatCompletionContentPartText[] = [];
+					let allText = true;
+					for (const part of content) {
+						if (part.type === "text") {
+							textParts.push(part);
+						} else {
+							allText = false;
+							break;
+						}
+					}
+					if (allText) {
+						params.push({ role: "developer", content: textParts });
+					} else {
+						params.push({ role: "user", content });
+					}
+				} else {
+					params.push({
+						role,
+						content,
+					});
+				}
 			}
 		} else if (msg.role === "assistant") {
 			const assistantMsg: OpenAICompletionsAssistantMessageParam = {
@@ -3066,7 +3146,7 @@ export function convertMessages(
 				// never ships trailing whitespace.
 				assistantMsg.content = nonEmptyTextBlocks
 					.map((b, i) => {
-						const text = b.text.toWellFormed();
+						const text = sanitizeMultimodalControlTokens(b.text.toWellFormed());
 						return isDemotedThinking(b) && i < nonEmptyTextBlocks.length - 1 ? `${text}\n` : text;
 					})
 					.join("");
@@ -3085,17 +3165,20 @@ export function convertMessages(
 				const parts: Array<ChatCompletionContentPartText | ChatCompletionMistralThinkingPart> = [
 					{
 						type: "thinking",
-						thinking: nonEmptyThinkingBlocks.map(b => ({ type: "text", text: b.thinking.toWellFormed() })),
+						thinking: nonEmptyThinkingBlocks.map(b => ({
+							type: "text",
+							text: sanitizeMultimodalControlTokens(b.thinking.toWellFormed()),
+						})),
 					},
 				];
 				for (const block of nonEmptyTextBlocks) {
-					parts.push({ type: "text", text: block.text.toWellFormed() });
+					parts.push({ type: "text", text: sanitizeMultimodalControlTokens(block.text.toWellFormed()) });
 				}
 				assistantMsg.content = parts;
 			} else if (nonEmptyThinkingBlocks.length > 0) {
 				if (compat.requiresThinkingAsText) {
 					const thinkingText = nonEmptyThinkingBlocks
-						.map(b => renderDemotedThinking(model.id, b.thinking))
+						.map(b => renderDemotedThinking(model.id, sanitizeMultimodalControlTokens(b.thinking.toWellFormed())))
 						.join(" ");
 					// `content` is a plain string at this point (set above) or null —
 					// never an array. Prepend the demoted thinking to the string form.
@@ -3115,7 +3198,9 @@ export function convertMessages(
 							? (compat.reasoningContentField ?? "reasoning_content")
 							: signatureField;
 					if (wireField) {
-						assistantMsg[wireField] = nonEmptyThinkingBlocks.map(b => b.thinking).join("\n");
+						assistantMsg[wireField] = nonEmptyThinkingBlocks
+							.map(b => sanitizeMultimodalControlTokens(b.thinking.toWellFormed()))
+							.join("\n");
 					}
 				} else if (compat.thinkingFormat === "zai" && model.reasoning) {
 					// Z.AI / Zhipu / Moonshot Kimi (native) / Xiaomi MiMo accept
@@ -3127,7 +3212,9 @@ export function convertMessages(
 					// this path: `transform-messages` strips the source wire-format
 					// signature on cross-API replays before the block reaches us.
 					const reasoningField = compat.reasoningContentField ?? "reasoning_content";
-					assistantMsg[reasoningField] = nonEmptyThinkingBlocks.map(b => b.thinking).join("\n");
+					assistantMsg[reasoningField] = nonEmptyThinkingBlocks
+						.map(b => sanitizeMultimodalControlTokens(b.thinking.toWellFormed()))
+						.join("\n");
 				} else if (compat.replayReasoningContent) {
 					// Local llama.cpp-style servers (llama.cpp, LM Studio, vLLM, Ollama
 					// in openai-completions mode, custom providers pointed at a
@@ -3149,7 +3236,9 @@ export function convertMessages(
 						signatureReasoningField(nonEmptyThinkingBlocks[0].thinkingSignature) ??
 						compat.reasoningContentField ??
 						"reasoning_content";
-					assistantMsg[reasoningField] = nonEmptyThinkingBlocks.map(b => b.thinking).join("\n");
+					assistantMsg[reasoningField] = nonEmptyThinkingBlocks
+						.map(b => sanitizeMultimodalControlTokens(b.thinking.toWellFormed()))
+						.join("\n");
 				}
 			}
 
@@ -3168,7 +3257,9 @@ export function convertMessages(
 					} else if (reasoningText && reasoningField !== "reasoning_text") {
 						assistantMsg[reasoningField] = reasoningText;
 					} else if (nonEmptyThinkingBlocks.length > 0) {
-						assistantMsg[reasoningField] = nonEmptyThinkingBlocks.map(b => b.thinking).join("\n");
+						assistantMsg[reasoningField] = nonEmptyThinkingBlocks
+							.map(b => sanitizeMultimodalControlTokens(b.thinking.toWellFormed()))
+							.join("\n");
 					}
 				}
 			}
@@ -3234,7 +3325,9 @@ export function convertMessages(
 				if (allThinkingBlocks.length > 0) {
 					if (signatureReasoningField(allThinkingBlocks[0].thinkingSignature)) {
 						const reasoningField = compat.reasoningContentField ?? "reasoning_content";
-						assistantMsg[reasoningField] = allThinkingBlocks.map(b => b.thinking).join("\n");
+						assistantMsg[reasoningField] = allThinkingBlocks
+							.map(b => sanitizeMultimodalControlTokens(b.thinking.toWellFormed()))
+							.join("\n");
 						hasReasoningField = true;
 					}
 				}
@@ -3270,7 +3363,7 @@ export function convertMessages(
 						type: "function",
 						function: {
 							name: tc.name,
-							arguments: serializeToolArguments(tc.arguments),
+							arguments: sanitizeMultimodalControlTokens(serializeToolArguments(tc.arguments)),
 						},
 					};
 					if (replayedToolCall.id !== tc.id) toolCallIdRewritten = true;
@@ -3320,9 +3413,11 @@ export function convertMessages(
 							return [perCall];
 						});
 			if (reasoningDetails.length > 0) {
-				const replayed = completionsSendsOwnThinking(model, compat)
-					? reasoningDetails
-					: reasoningDetailsWithoutThinkingText(reasoningDetails);
+				const replayed = (
+					completionsSendsOwnThinking(model, compat)
+						? reasoningDetails
+						: reasoningDetailsWithoutThinkingText(reasoningDetails)
+				).map(sanitizeUnsignedReasoningDetail);
 				if (replayed.length > 0) assistantMsg.reasoning_details = replayed;
 			}
 			// Some OpenAI-compatible backends concatenate assistant content as a
@@ -3360,9 +3455,14 @@ export function convertMessages(
 					if (block.type === "text") {
 						textBlocks.push(block.text);
 					} else if (block.type === "video") {
-						hasClips = true;
-						mediaBlocks.push(convertCompletionsVideo(block));
-						textBlocks.push("(video attached in following user message)");
+						const part = convertCompletionsVideo(block);
+						if (part.type === "video_url") {
+							hasClips = true;
+							mediaBlocks.push(part);
+							textBlocks.push("(video attached in following user message)");
+						} else {
+							textBlocks.push(part.text);
+						}
 					} else if (block.type === "audio") {
 						const part = convertCompletionsAudio(block, supportsAudio);
 						if (part.type === "input_audio") {
@@ -3375,13 +3475,20 @@ export function convertMessages(
 					} else {
 						hasImages = true;
 						if (!supportsImages) continue;
-						if (isUnresolvedBlobRef(block.data) && !block.url) {
-							mediaBlocks.push({ type: "text", text: UNRESOLVED_BLOB_IMAGE_PLACEHOLDER });
+						const normalized = normalizeImagePayload(block);
+						if (normalized.kind === "placeholder") {
+							mediaBlocks.push({ type: "text", text: normalized.text });
 						} else {
+							const url =
+								normalized.kind === "url"
+									? normalized.url
+									: `data:${normalized.mimeType};base64,${normalized.data}`;
 							mediaBlocks.push({
 								type: "image_url",
 								image_url: {
-									url: block.url ?? `data:${block.mimeType};base64,${block.data}`,
+									url,
+									// Chat Completions has no "original"; omit it (provider default).
+									...(block.detail && block.detail !== "original" ? { detail: block.detail } : {}),
 								},
 							});
 						}
@@ -3400,7 +3507,7 @@ export function convertMessages(
 						: hasImages
 							? "(see attached image)"
 							: "";
-				const rawToolContent = toolResultContent.toWellFormed();
+				const rawToolContent = sanitizeMultimodalControlTokens(toolResultContent.toWellFormed());
 				const toolResultMsg: OpenAICompletionsToolMessageParam = {
 					role: "tool",
 					content: compat.wrapToolResultJson
