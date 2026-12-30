@@ -6348,7 +6348,7 @@ export class SessionManager {
 		name: string,
 		storage: SessionStorage = new FileSessionStorage(),
 	): Promise<boolean> {
-		const title = SessionManager.#cleanTitle(name);
+		const title = SessionManager.normalizeSessionTitle(name);
 		if (!title) return false;
 
 		const target = path.resolve(sessionPath);
