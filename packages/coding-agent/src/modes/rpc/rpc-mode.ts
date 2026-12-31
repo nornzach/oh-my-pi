@@ -3690,11 +3690,13 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 	// A session is named in the background, well after the commands that report it.
 	session.sessionManager.onSessionNameChanged(emitSessionInfoUpdate);
 
+	const currentCatalogGeneration = (): number =>
+		session.modelRegistry.getCatalogGeneration() + session.modelRegistry.authStorage.credentials.generation;
 	const modelCatalogSnapshot = (refreshPending: boolean): RpcAvailableModelsResult => ({
 		models: session.getAvailableModels(),
 		discoveryStates: session.modelRegistry.getProviderDiscoveryStates(),
 		refreshPending,
-		generation: session.modelRegistry.getCatalogGeneration(),
+		generation: currentCatalogGeneration(),
 	});
 	const modelCatalogUpdateFrame = (refreshPending = false): RpcModelCatalogUpdateFrame => {
 		const snapshot = modelCatalogSnapshot(refreshPending);
@@ -3739,7 +3741,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 		unsubscribeCatalogLanded = undefined;
 		watchedCatalogRefresh = refresh;
 		lastCatalogRefreshPending = true;
-		lastCatalogEventGeneration = Math.max(lastCatalogEventGeneration, session.modelRegistry.getCatalogGeneration());
+		lastCatalogEventGeneration = Math.max(lastCatalogEventGeneration, currentCatalogGeneration());
 		const unsubscribe = session.modelRegistry.onCatalogLanded(() => {
 			if (watchedCatalogRefresh !== refresh) return;
 			const now = Date.now();
@@ -3794,9 +3796,14 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 	const kickoffCatalogRefresh = (forceRefresh: boolean): Promise<{ authChanged: boolean }> => {
 		if (!forceRefresh && inFlightCatalogKickoff) return inFlightCatalogKickoff;
 		const kickoff = (async () => {
-			const authGeneration = session.modelRegistry.authStorage.credentials.generation;
-			await session.modelRegistry.authStorage.credentials.reload();
-			const authChanged = session.modelRegistry.authStorage.credentials.generation !== authGeneration;
+			const credentials = session.modelRegistry.authStorage.credentials;
+			const authGeneration = credentials.generation;
+			if (typeof credentials.revalidate === "function") {
+				await credentials.revalidate();
+			} else {
+				await credentials.reload();
+			}
+			const authChanged = credentials.generation !== authGeneration;
 			const staticConfigChanged = session.modelRegistry.reloadStaticConfigIfChanged();
 			if (
 				forceRefresh ||
@@ -4900,7 +4907,12 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 				return success(
 					id,
 					"terminal_open",
-					await terminalHost.open({ cols: command.cols, rows: command.rows, cwd: command.cwd }),
+					await terminalHost.open({
+						cols: command.cols,
+						rows: command.rows,
+						cwd: command.cwd,
+						shell: command.shell,
+					}),
 				);
 
 			case "terminal_input":
@@ -6481,7 +6493,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 								if (picked === undefined) throw promptClosed();
 								return String(prompt.options.indexOf(picked) + 1);
 							}
-							if (prompt.secret) {
+							if (prompt.secret && command.allowSecretPrompt !== true) {
 								throw new OAuthError(
 									`Provider '${command.providerId}' requires secret input, ` +
 										"which is not supported in RPC mode. Use the terminal UI to log in.",
@@ -6495,7 +6507,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 								output,
 								prompt.message,
 								prompt.placeholder,
-								dialogOptions,
+								prompt.secret ? { ...dialogOptions, secret: true } : dialogOptions,
 								{
 									...(authEmitted && authUrlId ? { loginPromptFor: authUrlId } : {}),
 									...(prompt.allowEmpty ? { allowEmpty: true } : {}),

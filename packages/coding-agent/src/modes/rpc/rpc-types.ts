@@ -206,7 +206,7 @@ export type RpcCommand =
 	| { id?: string; type: "host_dictation_stop" }
 	| { id?: string; type: "host_dictation_cancel" }
 	// Interactive terminals (host-rendered PTYs; see rpc-terminal.ts)
-	| { id?: string; type: "terminal_open"; cols?: number; rows?: number; cwd?: string }
+	| { id?: string; type: "terminal_open"; cols?: number; rows?: number; cwd?: string; shell?: string }
 	/** Run an omp subcommand that brings its own terminal UI in a revealed terminal. */
 	| { id?: string; type: "terminal_run_cli"; subcommand: RpcTerminalCliSubcommand; args?: string[] }
 	/** Open a TUI-only screen in a revealed terminal; resolves once it is showing. */
@@ -388,7 +388,7 @@ export type RpcCommand =
 
 	// Login
 	| { id?: string; type: "get_login_providers" }
-	| { id?: string; type: "login"; providerId: string }
+	| { id?: string; type: "login"; providerId: string; allowSecretPrompt?: boolean }
 	| { id?: string; type: "set_api_key"; providerId: string; apiKey: string }
 	| { id?: string; type: "get_logout_accounts"; providerId: string }
 	| { id?: string; type: "logout"; providerId: string; credentialId: number; action?: "sign-out-local" | "disconnect" }

@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import {
 	consumeConptyStartupDsr,
 	RpcTerminalHost,
+	resolveExplicitTerminalShell,
 	resolveTerminalShell,
 	trimScrollback,
 } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-terminal";
@@ -308,6 +309,22 @@ describe("terminal helpers", () => {
 			remaining: null,
 		});
 	});
+	it("opens an explicit shell override without modifying the host default environment", async () => {
+		const { host, frames } = createHost();
+		const targetShell = fs.existsSync("/bin/bash") ? "/bin/bash" : "/bin/sh";
+		const terminal = await host.open({ cols: 80, rows: 24, shell: targetShell });
+		expect(terminal).toMatchObject({ kind: "shell", running: true, title: targetShell.split("/").pop() });
+		host.input(terminal.terminalId, "echo shell-override-ok\n");
+		await waitFor(
+			() => outputOf(frames, terminal.terminalId).some(f => f.data.includes("shell-override-ok")),
+			"override shell output",
+		);
+		await expect(host.open({ shell: "/nonexistent/omp-missing-shell" })).rejects.toThrow(
+			/Terminal shell not found or not executable/,
+		);
+		host.close(terminal.terminalId);
+	});
+
 	it("starts POSIX shells as login shells and Windows shells with their own flags", () => {
 		expect(resolveTerminalShell("/bin/sh", "/bin/bash")).toEqual({ shell: "/bin/sh", args: ["-l"] });
 		// A $SHELL that does not exist falls back to the agent's configured shell.
@@ -317,6 +334,25 @@ describe("terminal helpers", () => {
 			args: ["-NoLogo"],
 		});
 		expect(resolveTerminalShell(undefined, "C:\\Windows\\System32\\cmd.exe")).toMatchObject({ args: [] });
+		expect(resolveExplicitTerminalShell("C:\\Program Files\\PowerShell\\7\\pwsh.exe", "win32", () => true)).toEqual({
+			shell: "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
+			args: ["-NoLogo"],
+		});
+		expect(resolveExplicitTerminalShell("D:\\Program Files\\Git\\bin\\bash.exe", "win32", () => true)).toEqual({
+			shell: "D:\\Program Files\\Git\\bin\\bash.exe",
+			args: ["-l"],
+		});
+		expect(resolveExplicitTerminalShell("C:\\Windows\\System32\\cmd.exe", "win32", () => true)).toEqual({
+			shell: "C:\\Windows\\System32\\cmd.exe",
+			args: [],
+		});
+		expect(resolveExplicitTerminalShell("C:\\Windows\\System32\\wsl.exe", "win32", () => true)).toEqual({
+			shell: "C:\\Windows\\System32\\wsl.exe",
+			args: [],
+		});
+		expect(() => resolveExplicitTerminalShell("relative/bash", "linux", () => true)).toThrow(
+			/Terminal shell not found or not executable/,
+		);
 	});
 
 	it("trims scrollback to the newest characters, starting at a nearby line boundary", () => {

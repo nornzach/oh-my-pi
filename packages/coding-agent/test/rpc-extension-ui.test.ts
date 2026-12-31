@@ -880,6 +880,83 @@ export default function() {
 		30_000,
 	);
 
+	it.skipIf(process.platform === "win32")(
+		"forwards masked secret prompts for Antigravity CLI login when the host opts in with allowSecretPrompt",
+		async () => {
+			await using temp = await TempDir.create("rpc-agy-login-secret-");
+			const agy = temp.join("agy");
+			const capturedCodePath = temp.join("captured-code.txt");
+			const clientId = "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com";
+			const url = `https://accounts.google.com/o/oauth2/auth?client_id=${clientId}`;
+			await Bun.write(
+				agy,
+				`#!/bin/sh\nprintf '%s\\n' '${url}'\nread -r code\nprintf '%s' "$code" > '${capturedCodePath}'\nexit 1\n`,
+			);
+			await fs.chmod(agy, 0o700);
+			const envFile = temp.join("agy.env");
+			await Bun.write(envFile, `PI_AGY_PATH=${agy}\n`);
+			const child = spawnChild(temp, [
+				`--env-file=${envFile}`,
+				CLI,
+				"--mode",
+				"rpc",
+				"--provider",
+				"anthropic",
+				"--model",
+				"claude-sonnet-4-5",
+				"--no-session",
+				"--no-tools",
+				"--no-extensions",
+				"--no-skills",
+				"--no-rules",
+			]);
+			const seenFrames: Array<{ method: string; id?: string; secret?: boolean; loginPromptFor?: string }> = [];
+			let openUrlId: string | undefined;
+			const rpc = rpcClient(child, frame => {
+				if (frame.method !== "input" && frame.method !== "open_url") return undefined;
+				seenFrames.push({
+					method: frame.method,
+					id: typeof frame.id === "string" ? frame.id : undefined,
+					secret: typeof frame.secret === "boolean" ? frame.secret : undefined,
+					loginPromptFor: typeof frame.loginPromptFor === "string" ? frame.loginPromptFor : undefined,
+				});
+				if (frame.method === "open_url") {
+					openUrlId = typeof frame.id === "string" ? frame.id : undefined;
+					return undefined;
+				}
+				if (seenFrames.filter(item => item.method === "input").length === 1) {
+					return { value: "yes" };
+				}
+				return { value: "https://localhost:1234/callback?code=test-agy-code-42" };
+			});
+			try {
+				const res = await rpc.request({
+					type: "login",
+					providerId: "antigravity-cli",
+					allowSecretPrompt: true,
+					id: "login-secret",
+				});
+				// Our fake agy exits 1 after reading stdin, proving loginAntigravityCli received the secret prompt answer
+				// instead of aborting with "requires secret input".
+				expect(res).toMatchObject({
+					command: "login",
+					success: false,
+					error: expect.stringContaining("Antigravity CLI sign-in failed"),
+				});
+				expect(openUrlId).toBeTruthy();
+				expect(seenFrames).toEqual([
+					expect.objectContaining({ method: "input", secret: undefined, loginPromptFor: undefined }),
+					expect.objectContaining({ method: "open_url", id: openUrlId }),
+					expect.objectContaining({ method: "input", secret: true, loginPromptFor: openUrlId }),
+				]);
+				expect(await Bun.file(capturedCodePath).text()).toBe("test-agy-code-42");
+			} finally {
+				await rpc.close();
+			}
+		},
+		30_000,
+	);
+
 	it("submits the ask tool's whole form without opt-in, independently of extension ask dialogs", async () => {
 		await using temp = await TempDir.create("rpc-ask-dialog-");
 		const extensionPath = temp.join("scripted-ask.ts");

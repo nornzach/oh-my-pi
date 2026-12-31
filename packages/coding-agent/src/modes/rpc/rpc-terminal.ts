@@ -135,13 +135,37 @@ export type BackgroundCommandRequest = Omit<InteractiveTerminalRequest, "timeout
  * otherwise the agent's configured shell. POSIX shells start as login shells
  * (`-l`), so the user's profile applies; Windows shells take their own banner flag.
  */
-export function resolveTerminalShell(userShell: string | undefined, configuredShell: string): TerminalShell {
-	const shell = userShell && path.isAbsolute(userShell) && isExecutable(userShell) ? userShell : configuredShell;
+function shellArgsFor(shell: string): string[] {
 	// Both separators: a Windows path must classify the same on any host.
 	const name = (shell.split(/[\\/]/).pop() ?? shell).toLowerCase();
-	if (name === "cmd.exe" || name === "cmd") return { shell, args: [] };
-	if (name.startsWith("powershell") || name.startsWith("pwsh")) return { shell, args: ["-NoLogo"] };
-	return { shell, args: ["-l"] };
+	if (name === "cmd.exe" || name === "cmd" || name === "wsl.exe" || name === "wsl") return [];
+	if (name.startsWith("powershell") || name.startsWith("pwsh")) return ["-NoLogo"];
+	return ["-l"];
+}
+
+function isAbsoluteShellPath(file: string, platform: NodeJS.Platform = process.platform): boolean {
+	return platform === "win32" ? path.win32.isAbsolute(file) : path.isAbsolute(file);
+}
+
+export function resolveTerminalShell(userShell: string | undefined, configuredShell: string): TerminalShell {
+	const shell = userShell && path.isAbsolute(userShell) && isExecutable(userShell) ? userShell : configuredShell;
+	return { shell, args: shellArgsFor(shell) };
+}
+
+/**
+ * Validate and classify an explicitly requested terminal shell executable
+ * (e.g. from the GUI shell picker) without modifying the agent's `shellPath`.
+ */
+export function resolveExplicitTerminalShell(
+	requestedShell: string,
+	platform: NodeJS.Platform = process.platform,
+	executableCheck: (file: string) => boolean = isExecutable,
+): TerminalShell {
+	const shell = requestedShell.trim();
+	if (!shell || !isAbsoluteShellPath(shell, platform) || !executableCheck(shell)) {
+		throw new Error(`Terminal shell not found or not executable: ${requestedShell}`);
+	}
+	return { shell, args: shellArgsFor(shell) };
 }
 
 function isExecutable(file: string): boolean {
@@ -282,15 +306,19 @@ export class RpcTerminalHost {
 	}
 
 	/** Open a login shell terminal; resolves once its process is spawned. */
-	async open(options: { cols?: number; rows?: number; cwd?: string } = {}): Promise<RpcTerminalInfo> {
+	async open(options: { cols?: number; rows?: number; cwd?: string; shell?: string } = {}): Promise<RpcTerminalInfo> {
 		if (this.#disposed) throw new Error("Terminal host is shut down");
 		const environment = await this.#environment();
+		const selected = options.shell?.trim()
+			? resolveExplicitTerminalShell(options.shell, this.#platform)
+			: { shell: environment.shell, args: environment.args };
 		const cwd = options.cwd ?? environment.cwd;
 		const { cols, rows } = clampSize(options.cols, options.rows);
-		const entry = this.#create({ kind: "shell", title: path.basename(environment.shell), cwd, cols, rows });
+		const title = selected.shell.split(/[\\/]/).pop() || path.basename(selected.shell);
+		const entry = this.#create({ kind: "shell", title, cwd, cols, rows });
 		await this.#spawnArgv(entry, {
-			application: environment.shell,
-			args: environment.args,
+			application: selected.shell,
+			args: selected.args,
 			cwd,
 			env: environment.env,
 		});
