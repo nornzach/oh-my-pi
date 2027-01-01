@@ -451,6 +451,7 @@ import type {
 	Prewalk,
 	PromptFollowUp,
 	PromptOptions,
+	CustomPromptOptions,
 	QueueSnapshot,
 	ResetSessionContextResult,
 	ResolvedRoleModel,
@@ -792,6 +793,7 @@ import { cfgTaskDisabledAgents, perCallModelEnabled } from "../task/settings";
 import { cfgBrowserEnabled, cfgBrowserFreezeOnTurnEnd, cfgBrowserIdleCloseSec } from "../tools/browser/settings";
 import {
 	cfgArchiveEnabled,
+	cfgAsyncPrintWake,
 	cfgCommitEnabled,
 	cfgComputerEnabled,
 	cfgDevAutoqa,
@@ -1204,16 +1206,6 @@ type AgentContinueOutcome =
  * nothing.
  */
 type PromptDispatchOutcome = { sessionClaimed: boolean };
-
-type CustomPromptOptions = Pick<
-	PromptOptions,
-	"streamingBehavior" | "toolChoice" | "onPromptAdmitted" | "onPromptQueued" | "followUps" | "throwOnDrop"
-> & {
-	/** What the user typed, when the message rewrites it: magic keywords apply from this text. */
-	keywordSource?: string;
-	queueChipText?: string;
-	queueOnly?: boolean;
-};
 
 /** One turn bracketed by the installed turn observer; see {@link AgentSession} `#startTurnObservation`. */
 type TurnObservation = {
@@ -4016,6 +4008,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 		const maintenanceHost: SessionMaintenanceHost = {
 			agent: this.agent,
+			printMode: config.printMode,
+			hasPendingPrintWake: () => cfgAsyncPrintWake.get(this.settings) && this.#wakeSources() !== undefined,
 			sessionManager: this.sessionManager,
 			settings: this.settings,
 			modelRegistry: this.#modelRegistry,
@@ -6492,6 +6486,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			}
 		}
 		// Spawning tool calls are streaming: boot a subagent worker they will need while their arguments stream.
+		if (event.type === "message_start" && event.message.role === "assistant") this.#spawnSignal?.reset();
 		const expectedSpawns =
 			event.type === "message_update" ? this.#spawnSignal?.observe(event.assistantMessageEvent) : undefined;
 		if (expectedSpawns) prewarmSubagentWorker(this.settings, this.#modelRegistry, expectedSpawns);
@@ -7123,7 +7118,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				// continue from where it stopped. Replay would duplicate committed text
 				// and a trailing assistant prefill is rejected.
 				maintenanceRoute("committed-text-stream-stall-continued");
+				// `message_end` gave `msg` out as a snapshot; `agent_pause` carries the loop's own copy.
+				if (fallbackAssistant) fallbackAssistant.retryRecovery = msg.retryRecovery;
 				endLoop({ continuing: true });
+				await this.#recovery.persistContinuedTurn(msg);
 				return;
 			}
 			const resumeResolvedStreamStall = resolvedInterruptedToolTurn === "stream-stall";
@@ -7757,7 +7755,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 					type: "tool_call",
 					toolName: ctx.tool.name,
 					toolCallId: ctx.toolCall.id,
-					input: normalizeToolEventInput(ctx.tool.name, resolveToolEventInput(ctx.tool, eventArgs)),
+					input: normalizeToolEventInput(ctx.tool, resolveToolEventInput(ctx.tool, eventArgs)),
 				},
 				signal,
 			);
@@ -18713,6 +18711,20 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 
 		let providerReplyText = "";
 		let emittedReplyText = "";
+		let thinkingText = "";
+		let emittedThinkingLength = 0;
+		let thinkingBlock: string | undefined;
+		// `settled`: the block ended, so what looks like a half-received secret placeholder is its text.
+		const deliverThinking = async (settled: boolean) => {
+			const ready =
+				settled || !this.#obfuscator?.hasSecrets()
+					? thinkingText
+					: stripPendingSecretPlaceholderSuffix(thinkingText);
+			if (ready.length <= emittedThinkingLength) return;
+			const delta = ready.slice(emittedThinkingLength);
+			emittedThinkingLength = ready.length;
+			await args.onThinkingDelta?.(delta);
+		};
 		let assistantMessage: AssistantMessage | undefined;
 		// Reported where the provider settles the request, before any later step can throw it away.
 		const reportUsage = (message: AssistantMessage) => {
@@ -18738,6 +18750,20 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				const source = await this.#sideStreamFn(model, context, options);
 				const stream = obfuscateProviderStream(this.#obfuscator, source);
 				for await (const event of stream) {
+					if (event.type === "thinking_delta") {
+						if (args.onThinkingDelta && event.delta) {
+							const block = `${round}:${event.contentIndex}`;
+							if (thinkingBlock !== undefined && thinkingBlock !== block) thinkingText += "\n\n";
+							thinkingBlock = block;
+							thinkingText += event.delta;
+							await deliverThinking(false);
+						}
+						continue;
+					}
+					if (event.type === "thinking_end") {
+						await deliverThinking(true);
+						continue;
+					}
 					if (event.type === "text_delta") {
 						providerReplyText += event.delta;
 						if (args.onTextDelta) {
@@ -18763,6 +18789,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 						const rawContent = Array.isArray(event.message.content) ? event.message.content : [];
 						roundMessage = { ...event.message, content: rawContent };
 						reportUsage(roundMessage);
+						await deliverThinking(true);
 						break;
 					}
 					if (event.type === "error") {

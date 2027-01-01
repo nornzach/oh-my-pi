@@ -23,6 +23,7 @@ import {
 	getBtwRecordInject,
 	getBtwTurnKey,
 	resolveBtwInject,
+	savedBtwRecord,
 } from "../../session/btw-history";
 import {
 	beginBtwTurn,
@@ -134,11 +135,11 @@ type BtwSession = Pick<
 
 const CANCELLED_WHILE_STARTING = "The /btw question was cancelled before it started";
 
-/** The TUI-only `title` heading stays off the wire; hosts head a topic by its question. */
-function toRpcRecord({ title: _title, ...record }: BtwHistoryRecord, inject?: RpcBtwInjectState): RpcBtwHistoryRecord {
-	return inject ? { ...record, inject } : record;
+/** Strip TUI-only `title` and per-turn `thinking` via `savedBtwRecord`; hosts head a topic by its question. */
+function toRpcRecord(record: BtwHistoryRecord, inject?: RpcBtwInjectState): RpcBtwHistoryRecord {
+	const saved = savedBtwRecord(record);
+	return inject ? { ...saved, inject } : saved;
 }
-
 export class RpcBtwController {
 	readonly #session: BtwSession;
 	readonly #output: (frame: RpcBtwOutputFrame) => void;

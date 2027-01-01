@@ -161,6 +161,7 @@ export function runBtwTurn(
 		/** Optional cap on read-only tool rounds (`0` disables read tools for this side turn). */
 		maxReadRounds?: number;
 		onTextDelta: (delta: string) => void;
+		onThinkingDelta?: (delta: string) => void;
 		signal: AbortSignal;
 	},
 ): Promise<EphemeralTurnResult> {
@@ -192,6 +193,7 @@ export function runBtwTurn(
 		...(readTools ? { readTools } : {}),
 		purpose: "btw",
 		onTextDelta: args.onTextDelta,
+		onThinkingDelta: args.onThinkingDelta,
 		signal: args.signal,
 	});
 }

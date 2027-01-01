@@ -65,7 +65,7 @@ import type {
 	RestoredQueuedMessage,
 	RestoredQueuedMessageWithDelivery,
 } from "../../session/agent-session-types";
-import type { BtwHistoryRecord } from "../../session/btw-history";
+import type { SavedBtwRecord } from "../../session/btw-history";
 import type { WireSessionEvent } from "../../session/loop-end-wire";
 import type { ContextCategoryBreakdown } from "../../session/context-view-model";
 import type { SessionLeaseReport } from "../../session/session-storage";
@@ -4368,10 +4368,10 @@ export type RpcResponse =
 // ============================================================================
 
 /**
- * A BTW topic as sent to RPC hosts. The TUI-only `title` heading is never on the wire,
- * which keeps the released record shape: hosts show the topic's opening question.
+ * A BTW topic as sent to RPC hosts. The TUI-only `title` heading and thinking are never on the
+ * wire, which keeps the released record shape: hosts show the topic's opening question.
  */
-export type RpcBtwHistoryRecord = Omit<BtwHistoryRecord, "title"> & {
+export type RpcBtwHistoryRecord = SavedBtwRecord & {
 	/**
 	 * The latest turn's `<inject>` block (`btw.inject`): `ready` to send with `btw_inject`,
 	 * `sending`, or `sent`. Absent when the turn was not asked with the setting on or drafted none.
